@@ -124,6 +124,12 @@ h1{font-size:28px;line-height:1}
 .blk .cue.q[data-st="1"] .qf{display:none}
 .blk .cue.q[data-st="2"] .qf{color:inherit;font-size:16px;font-weight:600}
 .blk .cue.q[data-st="2"] .qc{display:block}
+/* Functional inquiry: one block, a small label per body system, compact tiles under it. */
+.sys{font-family:var(--display);font-size:14px;font-weight:700;letter-spacing:.07em;text-transform:uppercase;color:var(--accent);margin:9px 0 3px}
+.blk.fi h3{margin-bottom:0}
+.fin{margin:0;font-size:12.5px;color:var(--muted)}
+.tile.wide{grid-column:1/-1;min-height:54px}
+.tile.wide small{display:block;font-weight:400;font-size:13px;line-height:1.2;color:var(--muted);margin-top:2px}
 .dm{margin-top:8px;padding:7px 11px 8px;background:var(--surface);border:1px solid var(--flag-line);border-left:5px solid var(--flag);border-radius:10px}
 .dm h3{font-size:14px;letter-spacing:.08em;color:var(--flag);margin-bottom:1px}
 .dm p{margin:2px 0;font-size:15px;line-height:1.3}
@@ -605,8 +611,62 @@ var DS={
 "hospital in 90 days":["Have you been in hospital in the last 90 days, or seen a doctor recently?","近 90 天住过院或看过医生吗","K02","","","B","What for? Did they change your medications?","What for? · Meds changed?"],
 "last ate / drank":["When did you last eat or drink?","最后一次吃喝是什么时候","","","","O","What was it? Have you been eating and drinking normally?","What? · Eating / drinking normally?"],
 "events before":["What were you doing right before this started?","发作前在做什么","A02","","","M"],
-"most / no cpr form":["Is there a MOST form, No CPR form or advance directive we should know about?","有没有 MOST／No CPR 表或预先指示","R04","","","O","Where is it? Can I see it?","Where is it? · Can I see it?"]
+"most / no cpr form":["Is there a MOST form, No CPR form or advance directive we should know about?","有没有 MOST／No CPR 表或预先指示","R04","","","O","Where is it? Can I see it?","Where is it? · Can I see it?"],
+"headache":["Any headache?","有没有头痛","","","","M","When did it start? Was it sudden? Is it the worst ever?","Since when? · Sudden? · Worst ever?"],
+"dizzy / faint":["Do you feel dizzy or faint?","头晕，或觉得要晕倒吗","","","","M","Is the room spinning, or do you feel you might pass out? Is it worse when you stand up?","Spinning or faint? · Worse standing?"],
+"passed out / nearly":["Did you pass out, or nearly pass out?","有没有晕过去，或差点晕倒","","","","M","How long were you out? Any warning before it?","How long? · Warning before?"],
+"vision change":["Any change in your vision: blurry, double, or loss of vision?","视力有变化吗：模糊、重影、看不见","","","","M","One eye or both? Since when?","One eye or both? · Since when?"],
+"numb / tingling":["Any numbness or tingling anywhere?","哪里发麻或刺痛吗","","","","M","Where? One side or both?","Where? · One side or both?"],
+"weak one side / speech":["Any weakness on one side, or trouble speaking?","一侧无力，或说话困难吗","","","","M","Which side? What time did it start?","Which side? · Started what time?"],
+"seizure / shaking":["Any seizures or shaking episodes?","有没有抽搐或发抖发作","","","","M","When? How long did it last?","When? · How long?"],
+"confused / memory":["Any confusion or memory trouble? Is that new?","有没有糊涂或记性变差？是新出现的吗","","","","M","Since when? Who noticed it?","Since when? · Who noticed?"],
+"mood / sleep":["How have your mood and your sleep been lately?","最近情绪和睡眠怎么样","","","","B","Any thoughts of hurting yourself?","Thoughts of self-harm?"],
+"short of breath":["Any shortness of breath?","有没有气短","","","","M","At rest, or when you move? Since when?","At rest or moving? · Since when?"],
+"cough":["Do you have a cough?","咳嗽吗","","","","M","For how long? Dry, or bringing something up?","How long? · Dry or wet?"],
+"sputum: colour, blood":["Are you coughing anything up? What colour? Any blood?","咳出痰吗？什么颜色？带血吗","","","","M","How much? Since when?","How much? · Since when?"],
+"wheeze":["Any wheezing or noisy breathing?","有没有喘鸣，或呼吸有声音","","","","M","Do you use a puffer? Did it help?","Puffer? · Helped?"],
+"chest pain":["Any chest pain or tightness?","有没有胸痛或胸闷","","","","M","Now, or earlier today? What brought it on?","Now or earlier? · Brought on by?"],
+"palpitations":["Is your heart racing, pounding or skipping beats?","心跳很快、心慌或漏跳吗","","","","M","Is it happening now? How long does it last?","Now? · Lasts how long?"],
+"ankle swelling":["Any swelling in your ankles or legs?","脚踝或腿肿吗","","","","M","One leg or both? Is it new?","One or both? · New?"],
+"breathless lying flat":["Do you get short of breath lying flat? How many pillows do you sleep on?","平躺会气短吗？睡觉垫几个枕头","","","","M","Do you wake up at night short of breath?","Wakes at night breathless?"],
+"nausea / vomiting":["Any nausea or vomiting?","有没有恶心或呕吐","","","","M","How many times? Any blood in it?","How many times? · Blood?"],
+"belly pain":["Any pain in your belly?","肚子痛吗","","","","M","Where? Since when?","Where? · Since when?"],
+"diarrhea / constipation":["Any diarrhea or constipation? When was your last bowel movement?","有没有腹泻或便秘？最后一次大便是什么时候","","","","M","How many times today? Any blood?","How many times? · Blood?"],
+"black / bloody stools":["Any black or bloody stools?","大便发黑或带血吗","","","","M","How many times? Since when?","How many times? · Since when?"],
+"trouble swallowing":["Any trouble swallowing?","吞咽困难吗","","","","M","Food, liquids, or both? Since when?","Food or liquids? · Since when?"],
+"eating / drinking":["Are you eating and drinking as usual?","吃喝和平时一样吗","","","","M","Since when? Can you keep fluids down?","Since when? · Keeping fluids down?"],
+"urine: pain, blood, less":["Any pain or blood when you pee? Are you peeing less than usual?","小便痛、带血，或尿量变少吗","","","","M","Since when? Any pain in your side or back?","Since when? · Flank pain?"],
+"peeing more / very thirsty":["Are you peeing more than usual, or very thirsty?","小便比平时多，或特别口渴吗","","","","M","Since when? Have you checked your sugar?","Since when? · Sugar checked?"],
+"pregnant? last period":["Is there any chance you could be pregnant? When was your last period?","有没有可能怀孕？上次月经是什么时候","","","","B","How many weeks? Any bleeding or pain?","Weeks? · Bleeding / pain?"],
+"vaginal bleeding":["Any vaginal bleeding or unusual discharge?","有没有阴道出血或异常分泌物","","","","M","How much: how many pads? Since when?","How many pads? · Since when?"],
+"joint / muscle pain":["Any pain in your joints or muscles?","关节或肌肉痛吗","","","","M","Where? Any swelling or redness?","Where? · Swollen / red?"],
+"back / neck pain":["Any back or neck pain?","背痛或脖子痛吗","","","","M","Did it start after an injury? Any numbness or weakness in your legs?","After injury? · Legs numb / weak?"],
+"walking as usual":["Are you walking and getting around as usual?","走路和活动跟平时一样吗","","","","B","What is different? Do you use a cane or a walker?","What changed? · Cane / walker?"],
+"recent fall / injury":["Any falls or injuries lately?","最近摔过或受过伤吗","","","","M","When? Did you hit your head?","When? · Hit head?"],
+"rash / itch":["Any rash or itching?","有没有皮疹或发痒","","","","M","Where? Since when? Anything new, like a medication or food?","Where? · Since when? · New med / food?"],
+"wounds / sores":["Any wounds or sores that are not healing?","有没有不愈合的伤口或溃疡","","","","M","Where? Any redness, pus or smell?","Where? · Red, pus, smell?"],
+"colour: pale, yellow, blue":["Has your skin colour changed: pale, yellow or blue?","肤色有变化吗：苍白、发黄、发紫","","","","I","Since when? Who noticed it?","Since when? · Who noticed?"],
+"fever / chills":["Any fever or chills?","有没有发烧或发冷","","","","M","How high? Did you take Tylenol or Advil, and when?","How high? · Tylenol / Advil: when?"],
+"tired / weak all over":["Do you feel tired or weak all over?","全身没力气吗","","","","M","Since when? Is it getting worse?","Since when? · Getting worse?"],
+"weight loss / night sweats":["Any weight loss you did not plan, or night sweats?","体重无故下降，或夜里盗汗吗","","","","M","How much, and over how long?","How much? · Over how long?"],
+"recent infection / antibiotics":["Any infection lately? Are you on antibiotics?","最近有感染吗？在吃抗生素吗","","","","B","What for? When did you start them?","What for? · Started when?"],
+"chemo / steroids / transplant":["Are you on chemotherapy or steroids, or have you had a transplant?","在做化疗、吃激素，或做过移植吗","","","","B","When was your last treatment?","Last treatment when?"]
 };
+// Functional inquiry = review of systems: a quick screen of the other body systems, on every card and on a page
+// of its own. Systems in the order BCEHS guideline K03 lists them. A point = [words on the tile, pattern]; the point
+// is left out on a card that already asks something matching the pattern. Its words to say are in DS.
+var FI=[
+["CNS · nervous",[["Headache","headache"],["Dizzy / faint","dizzy|faint"],["Passed out / nearly","passed out|blacked out|knocked out|fainted"],["Vision change","vision|blurry"],["Numb / tingling","numb"],["Weak one side / speech","speech|one side|which side|weak, numb"],["Seizure / shaking","seiz|shaking"],["Confused / memory","confus|memory|remembers|knows name|knows place"],["Mood / sleep","\\bsleep\\b|mood|anxiety|suicid"]]],
+["Resp · lungs",[["Short of breath","short of breath|breathing|breathless|\\bbreath\\b"],["Cough","cough"],["Sputum: colour, blood","sputum|coughing blood"],["Wheeze","wheez|noisy breathing|puffer"]]],
+["CVS · heart",[["Chest pain","chest pain|chest, |, chest|holding chest"],["Palpitations","palp|racing|pounding"],["Ankle swelling","ankle|leg swelling"],["Breathless lying flat","lying flat|pillows"]]],
+["GI · belly",[["Nausea / vomiting","nause|vomit"],["Belly pain","belly"],["Diarrhea / constipation","diarrhea|last bm"],["Black / bloody stools","stool"],["Trouble swallowing","swallow"],["Eating / drinking","eating|drinking|feeding|fluids"]]],
+["GU · urine",[["Urine: pain, blood, less","urine|peeing blood"],["Peeing more / very thirsty","thirst"],["Pregnant? Last period","pregnan|period"],["Vaginal bleeding","vaginal"]]],
+["MSK · muscles & joints",[["Joint / muscle pain","joint|muscle|hurts most|hurt anywhere|pain anywhere"],["Back / neck pain","back pain|neck"],["Walking as usual","walk"],["Recent fall / injury","\\bfalls?\\b|\\bfell\\b|injur"]]],
+["Skin",[["Rash / itch","rash|hives|itch"],["Wounds / sores","wound|sores"],["Colour: pale, yellow, blue","colour|blue|pale"]]],
+["Immune · general",[["Fever / chills","fever"],["Tired / weak all over","tired|weak: all|very weak|weak / light|still dizzy or weak"],["Weight loss / night sweats","weight loss|night sweats"],["Recent infection / antibiotics","infection|antibiotic"],["Chemo / steroids / transplant","chemo|steroid|immune|transplant"]]]
+];
+var FIOFF={"cardiac-arrest":1,"sick-child":1};   // no one to ask / questions go to the parent
+var FIWORDS="functional inquiry fi review of systems ros head to toe anything else";
 // One-tap time stamps offered on each card. Labels in TSET are onset-type times (ATMIST "Time"); the rest count as treatment.
 var TX={_:["Onset","Med given"],
 "chest-pain":["Aspirin","Nitro"],"breathing":["Puffer"],"allergic":["Exposure","Epi"],"choking":["Cleared"],
@@ -651,15 +711,17 @@ function gname(code){var n=typeof CPGN!=="undefined"&&CPGN[code]; return code.in
 function pops(d){return !!d.chg&&!/^if /i.test(d.chg)}   // a note that starts "If ..." has its own condition, so it does not pop up on a plain YES
 function gshort(code){return code.indexOf("DM:")===0?"drug monograph":code}
 
+function fiTile(){return '<div class="grp">Any call</div><div class="grid3"><button class="tile wide" data-go="fi" data-keep>Functional inquiry<small>Anything else? Head-to-toe points by body system</small></button></div>'}
 function tile(id){return '<button class="tile" data-go="'+id+'">'+esc(SN[id])+'</button>'}
 function list(q){
   var h="";
   if(q){
     var m=C.filter(function(c){return (SN[c.id]+" "+c.n+" "+c.k).toLowerCase().indexOf(q)>=0});
     var ho=!adding&&HOWORDS.indexOf(q)>=0?hoTiles():"";
+    if(!adding&&FIWORDS.indexOf(q)>=0)ho+=fiTile();
     return m.length||ho?ho+(m.length?'<div class="grid3">'+m.map(function(c){return tile(c.id)}).join("")+'</div>':''):'<p class="none">Nothing matches. Try another word, or open Sick / weak.</p>';
   }
-  if(!adding)h+=hoTiles();
+  if(!adding)h+=hoTiles()+fiTile();
   if(recent.length&&!adding)h+='<div class="grp">Recent</div><div class="grid3">'+recent.map(tile).join("")+'</div>';
   GROUPS.forEach(function(g){h+='<div class="grp">'+esc(g.n)+'</div><div class="grid3">'+g.parts.map(tile).join("")+'</div>'});
   return h;
@@ -689,6 +751,27 @@ function cueBtn(o){var k=o.t.toLowerCase(), st=done[k]||0, d=det(o.c,k), q=view=
     (q?'<span class="qs">'+esc(d.say)+'</span>'+(d.fu?'<span class="qf">'+esc(d.fu)+'</span>':'')+(pops(d)?'<span class="qc">'+esc(d.chg)+'</span>':''):
        esc(o.t)+(d.fp&&!o.chk?'<span class="fp">'+esc(d.fp)+'</span>':''))+'</button>'}
 function block(title,cues,cls){return cues.length?'<section class="blk '+cls+(view==="q"&&!/chk/.test(cls)?" ql":"")+'"><h3>'+esc(title)+'<small></small></h3><div class="cues">'+cues.map(cueBtn).join("")+'</div></section>':""}
+// ids = the calls on this card ([] on the page of its own); seen = cue words the card has already shown.
+function fiBlock(ids,seen){
+  if(ids.length&&FIOFF[ids[0]])return "";
+  var have=Object.keys(seen||{}).concat(ids.map(function(i){return SN[i].toLowerCase()})), n=0, h="";
+  FI.forEach(function(s){
+    var cs=s[1].filter(function(p){var re=new RegExp(p[1]); return !have.some(function(x){return x===p[0].toLowerCase()||re.test(x)})});
+    if(!cs.length)return; n+=cs.length;
+    h+='<div class="sys">'+esc(s[0])+'</div><div class="cues">'+cs.map(function(p){return cueBtn({t:p[0],c:"_"})}).join("")+'</div>';
+  });
+  return n?'<section class="blk small fi'+(view==="q"?" ql":"")+'"><h3>'+(ids.length?'Functional inquiry':'Body systems')+'<small></small></h3><p class="fin">'+
+    (ids.length?'Anything else? Points already on this card are left out.':'Anything else? A quick screen, one body system at a time.')+'</p>'+h+'</section>':"";
+}
+function fiPage(){
+  curIds=[];
+  var h='<div class="bar"><button class="back" data-go="" aria-label="All calls">‹</button><h2>Functional inquiry</h2><button class="newpt" id="newpt">New pt</button></div>';
+  h+='<p class="legend"><span>Tap = asked · again = <b>YES</b> · hold = '+(view==="q"?'中文':'words')+'</span><button class="link" id="viewbtn">'+(view==="q"?'Points only':'Full sentences')+'</button></p>';
+  h+=fiBlock([],null);
+  h+='<button class="miss" id="missbtn">Something missing here?</button>';
+  h+='<p class="src">Body systems as BCEHS guideline K03 lists them for the review of systems. The points under each are general practice, not from a guideline.</p>';
+  app.innerHTML=h; left();
+}
 function fullHtml(c){
   var h='<details class="full"><summary>Full wording — '+esc(SN[c.id])+'</summary>';
   [["Ask first",c.first]].concat(c.s).forEach(function(s){h+='<h4>'+esc(s[0])+'</h4><ul>'+s[1].map(function(t){return"<li>"+esc(t)+"</li>"}).join("")+'</ul>'});
@@ -733,7 +816,8 @@ function card(c){
   var isRx=function(n){return /^Before /.test(n)};
   gn.forEach(function(n){if(!isRx(n))rest+=block(GLABEL[n]||n,pull(uniq(gm[n])),"")});
   rest+=block("Every patient",uniq(tag("_",SAMPLE_CUES)),"small");
-  gn.forEach(function(n){if(isRx(n))rest+=block(n,pull(uniq(gm[n])),"rx")});
+  var rx=""; gn.forEach(function(n){if(isRx(n))rx+=block(n,pull(uniq(gm[n])),"rx")});
+  rest+=rx+fiBlock(ids,seen);   // the systems sweep goes at the very end, so nothing above it moves
   h+=block("Check",checks,"small chk")+rest;
   h+='<button class="miss" id="missbtn">Something missing on this card?</button>';
   ids.forEach(function(i){h+=fullHtml(find(i))});
@@ -743,12 +827,12 @@ function card(c){
   save();
 }
 function left(){
-  var el=document.getElementById("left"); if(!el)return;
-  var n=app.querySelectorAll('.blk.first .cue[data-st="0"]').length;
-  el.textContent=n?n+" to ask":"✓ asked"; el.className="left"+(n?"":" ok");
   var bl=app.querySelectorAll("section.blk");
   for(var i=0;i<bl.length;i++){var s=bl[i].querySelector("h3 small"); if(!s)continue;
     var m=bl[i].querySelectorAll('.cue[data-st="0"]').length; s.textContent=m?m+" left":"✓"}
+  var el=document.getElementById("left"); if(!el)return;
+  var n=app.querySelectorAll('.blk.first .cue[data-st="0"]').length;
+  el.textContent=n?n+" to ask":"✓ asked"; el.className="left"+(n?"":" ok");
 }
 function hoTiles(){
   return '<div class="grp">Handover</div><div class="grid2">'+Object.keys(HO).map(function(k){
@@ -786,7 +870,7 @@ function closeSheet(){hideSheet(); var id=hash(); if(HO[id]&&!adding)handover(id
 function openSheet(html){sheetEl.innerHTML='<div class="in">'+html+'</div>'; sheetEl.hidden=false; sheetEl.scrollTop=0}
 function hd(t){return '<div class="hd"><span class="k">'+t+'</span><button class="x" id="closesheet" aria-label="Close">×</button></div>'}
 function dock(){
-  var on=!!find(hash())&&!adding;
+  var on=(!!find(hash())||hash()==="fi")&&!adding;
   dockEl.hidden=!on; document.body.classList.toggle("docked",on);
   if(!on){dockEl.innerHTML="";return}
   var ks=Object.keys(yes), n=ks.length;
@@ -846,7 +930,7 @@ sheetEl.addEventListener("input",function(e){var t=e.target, i;
 function route(){
   var id=hash(), c=find(id);
   hideSheet();
-  if(HO[id]&&!adding)handover(id); else if(c&&!adding)card(c); else home();
+  if(HO[id]&&!adding)handover(id); else if(id==="fi"&&!adding)fiPage(); else if(c&&!adding)card(c); else home();
   dock();
   window.scrollTo(0,0);
 }
@@ -893,8 +977,8 @@ document.addEventListener("click",function(e){
   else if(t.hasAttribute("data-rmstamp")){stamps.splice(+t.getAttribute("data-rmstamp"),1); save(); dock(); timeSheet(-1)}
   else if(t.id==="missbtn")noteSheet();
   else if(t.id==="savenote"){var x=(document.getElementById("notetext").value||"").trim();
-    if(x){notes.unshift({t:Date.now(),c:curIds.length?curIds.map(function(i){return SN[i]}).join(" + "):"Home",x:x}); saveNotes()}
-    hideSheet(); if(!find(cur)&&!HO[cur])route();
+    if(x){notes.unshift({t:Date.now(),c:curIds.length?curIds.map(function(i){return SN[i]}).join(" + "):cur==="fi"?"Functional inquiry":"Home",x:x}); saveNotes()}
+    hideSheet(); if(!find(cur)&&!HO[cur]&&cur!=="fi")route();
     if(x){openSheet(hd("Saved ✓")+'<p class="hint">Your notes are at the bottom of the home screen.</p>'); setTimeout(function(){if(!sheetCue&&sheetEl.textContent.indexOf("Saved")>=0)hideSheet()},1500)}}
   else if(t.id==="copynotes")copyNotes(t);
   else if(t.id==="delnotes"){ if(t.getAttribute("data-sure")){notes=[]; saveNotes(); route()} else {t.setAttribute("data-sure","1"); t.textContent="Tap again to delete all"} }
@@ -915,7 +999,7 @@ route();
 </script>
 <script>
 (function(){
-  var el=document.getElementById('offl'), V='27 Nov 2026 16:31';
+  var el=document.getElementById('offl'), V='28 Nov 2026 16:59';
   function say(t){el.textContent=t+' · Version '+V}
   if(!('serviceWorker' in navigator)||!window.isSecureContext){say('Offline use is not available in this browser');return}
   var had=!!navigator.serviceWorker.controller;
