@@ -2,10 +2,10 @@
 // Everything is AES-256-GCM encrypted: the lesson text in data/aet-class/vault.json and each narration
 // clip as audio/*.bin (12-byte IV + ciphertext) in the aet-audio repos; the vaults and slide images in aet-class-data. The browser derives the key from the password
 // (PBKDF2-SHA256) and decrypts in memory only; nothing readable is served. Built by D:\Claude\aet-class\tools\build_vault.py.
-import { S, save, t, esc, ico } from './app.js?v=94';
-import { news2Drill } from './news2drill.js?v=94';
-import { makeStrip, stripSVG, overlaysSVG, make12, LAYOUT, heartSVG, torsoSVG, WALLS, wallOf, customStrip, beat } from './ecgstrip.js?v=94';
-import { GUESS, skFigure, wireSk, askBlock, askDone } from './skilldia.js?v=94';
+import { S, save, t, esc, ico } from './app.js?v=95';
+import { news2Drill } from './news2drill.js?v=95';
+import { makeStrip, stripSVG, overlaysSVG, make12, LAYOUT, heartSVG, torsoSVG, WALLS, wallOf, customStrip, beat } from './ecgstrip.js?v=95';
+import { GUESS, skFigure, wireSk, askBlock, askDone } from './skilldia.js?v=95';
 
 const BASE = './data/aet-class/';
 // The vaults and slide images live in their own Pages repo (aet-class-data, same github.io origin, also passed
@@ -254,6 +254,7 @@ function drawCourse(el) {
   // a weekend with a 精讲 (pass card + condensed book) shows those first, then its lessons under a "参考课程" heading
   // (always listed, never folded: a new student would not know to tap a fold)
   const briefOf = wk => (DOC.index.briefs || {})[wk];
+  const bookName = bm => bm.pic ? t('Picture textbook', '图解教科书') : t('Condensed book', '精讲');
   const cur = store.get('lastWk', 0) || weekends.find(wk => !wkFinished(wk)) || weekends[0];
   const backWk = backFrom ? wkOfId(backFrom) : 0;                // back from a lesson: its weekend is always open
   const isOpen = wk => wk === backWk || (openSt[wk] ?? wk === cur);
@@ -287,15 +288,17 @@ function drawCourse(el) {
         '建议节奏：周一二阅读课 · 周三模块课，直播案例前先听案例课 · 周四五实操课 · 然后再测一次、把闪卡清完。')}</div>
     </div>`;
     if (pathOf(wk)) return `<div class="cls-wk-tools">${pathHTML(wk)}${drillRow}${quizRow}${casesRow}<div class="cls-plan-opt"><span class="k">${t('Companions', '配套')}</span>${[
-      bm ? chip(`data-brief="${wk}" data-ch="card"`, t('Pass card', '必过卡')) : '', bm ? chip(`data-brief="${wk}"`, `${t('Condensed book', '精讲')} · ${bm.n} ${t('chapters', '章')}`) : '',
+      bm && bm.card !== false ? chip(`data-brief="${wk}" data-ch="card"`, t('Pass card', '必过卡')) : '', bm ? chip(`data-brief="${wk}"`, `${bookName(bm)} · ${bm.n} ${t('chapters', '章')}`) : '',
       bm && (bm.pdf || bm.pdfEn) ? chip(`data-brief="${wk}" data-ch="pdf"`, 'PDF') : '', ...opts].join('')}</div></div>`;
-    // condensed weekend: two numbered steps (pass card, condensed book + PDF), then the optional extras as small chips
+    // condensed weekend: two numbered steps (pass card, condensed book + PDF), then the optional extras as small chips.
+    // A picture-textbook weekend (W7 on) has no pass card: the book is step 1 and the later steps move up one (o = -1).
+    const o = bm.card !== false ? 0 : -1;
     return `<div class="cls-wk-tools"><div class="cls-plan">
-      <div class="cls-plan-row"><button class="main" data-brief="${wk}" data-ch="card"><span class="n">1</span><span class="lab">${t('Pass card', '必过卡')}</span><span class="meta">10 min</span></button></div>
-      <div class="cls-plan-row"><button class="main" data-brief="${wk}"><span class="n">2</span><span class="lab">${t('Condensed book', '精讲')} <small>${bm.n} ${t('chapters', '章')}</small></span><span class="meta">${S.lang === 'en' && bm.minEn ? bm.minEn : bm.min} min</span></button>
+      ${o ? '' : `<div class="cls-plan-row"><button class="main" data-brief="${wk}" data-ch="card"><span class="n">1</span><span class="lab">${t('Pass card', '必过卡')}</span><span class="meta">10 min</span></button></div>`}
+      <div class="cls-plan-row"><button class="main" data-brief="${wk}"><span class="n">${2 + o}</span><span class="lab">${bookName(bm)} <small>${bm.n} ${t('chapters', '章')}</small></span><span class="meta">${S.lang === 'en' && bm.minEn ? bm.minEn : bm.min} min</span></button>
         ${bm.pdf || bm.pdfEn ? `<button class="side" data-brief="${wk}" data-ch="pdf">PDF</button>` : ''}</div>
-      ${LABS[wk] ? `<div class="cls-plan-row"><button class="main" data-lab="${LABS[wk].id}"><span class="n">3</span><span class="lab">${t(LABS[wk].en, LABS[wk].zh)} <small>${t(LABS[wk].sub, LABS[wk].subZh)}</small></span><span class="meta">${LABS[wk].min} min</span></button></div>` : ''}
-      ${(CASES[wk] || []).map((c, i) => { const b = store.get('case:w' + String(wk).padStart(2, '0') + '-' + c.id + ':best', null); return `<div class="cls-plan-row"><button class="main" data-lab="${c.id}"><span class="n">${(LABS[wk] ? 4 : 3) + i}</span><span class="lab">${t(c.en, c.zh)} <small>${t(c.sub, c.subZh)}</small></span><span class="meta">${b ? `${b.ok}/${b.total}` : t('new', '新')}</span></button></div>`; }).join('')}
+      ${LABS[wk] ? `<div class="cls-plan-row"><button class="main" data-lab="${LABS[wk].id}"><span class="n">${3 + o}</span><span class="lab">${t(LABS[wk].en, LABS[wk].zh)} <small>${t(LABS[wk].sub, LABS[wk].subZh)}</small></span><span class="meta">${LABS[wk].min} min</span></button></div>` : ''}
+      ${(CASES[wk] || []).map((c, i) => { const b = store.get('case:w' + String(wk).padStart(2, '0') + '-' + c.id + ':best', null); return `<div class="cls-plan-row"><button class="main" data-lab="${c.id}"><span class="n">${(LABS[wk] ? 4 : 3) + i + o}</span><span class="lab">${t(c.en, c.zh)} <small>${t(c.sub, c.subZh)}</small></span><span class="meta">${b ? `${b.ok}/${b.total}` : t('new', '新')}</span></button></div>`; }).join('')}
       ${opts.length ? `<div class="cls-plan-opt"><span class="k">${t('If you have time', '有时间再做')}</span>${opts.join('')}</div>` : ''}
     </div>${drillRow}${quizRow}${casesRow}</div>`;
   };
@@ -407,14 +410,16 @@ function drawBrief(el, wk, ch) {
   const chaps = B.chapters, card = chaps.find(c => c.id === 'ch-card'), rest = chaps.filter(c => c.id !== 'ch-card');
   // the list follows the site language (every chapter carries its English title)
   const ttl = c => S.lang === 'en' && c.en ? esc(c.en) : S.lang === 'both' && c.en ? `${esc(c.title)}<div class="tiny" style="margin-top:2px">${esc(c.en)}</div>` : esc(c.title);
-  const kick = c => S.lang === 'zh' ? esc(c.k) : esc(c.k.replace(/第 (\d+) 周末 · 精讲 (\d+)/, 'Weekend $1 · Chapter $2').replace(/第 (\d+) 周末 · 必过卡/, 'Weekend $1 · Pass card').replace(/第 (\d+) 周末 · 附录/, 'Weekend $1 · Appendix'));
+  const kick = c => S.lang === 'zh' ? esc(c.k) : esc(c.k.replace(/第 (\d+) 周末 · 精讲 (\d+)/, 'Weekend $1 · Chapter $2').replace(/第 (\d+) 周末 · 第 (\d+) 章/, 'Weekend $1 · Chapter $2').replace(/第 (\d+) 周末 · 必过卡/, 'Weekend $1 · Pass card').replace(/第 (\d+) 周末 · 附录/, 'Weekend $1 · Appendix'));
   // the chapter prose exists in Chinese (html) and, where written, as an English edition (htmlEn, condensed/wNN/en/):
   // English interface → English edition; Chinese → Chinese; bilingual → Chinese with a 中文 / English switch above the
   // text (the student's choice is kept; nothing is hidden by itself). A chapter without an English edition shows Chinese.
   const hasEn = c => !!c.htmlEn;
   const mins = c => S.lang === 'en' && c.minEn ? c.minEn : c.min;
   const bothEn = S.lang === 'both' && store.get('briefLang', 'zh') === 'en';
-  const body = c => hasEn(c) && (S.lang === 'en' || bothEn) ? c.htmlEn : c.html;
+  // a picture textbook's chapters carry <img src="img/<hash>.jpg">: the lesson illustrations in aet-class-data
+  const body = c => (hasEn(c) && (S.lang === 'en' || bothEn) ? c.htmlEn : c.html).replace(/(<img[^>]*\ssrc=")img\//g, '$1' + dataBase + 'img/').replace(/<img /g, '<img loading="lazy" ');
+  const pic = !!B.pic, pdfTag = pic ? '图解教科书' : '精讲';
   const readKey = 'brief:' + wk, read = store.get(readKey, {});
   const keyOf = c => c.id === 'ch-card' ? 'card' : c.id;
   const go = c => { location.hash = `#/aet/class?brief=${wk}` + (c ? '&ch=' + c : ''); };
@@ -423,7 +428,7 @@ function drawBrief(el, wk, ch) {
   // the PDFs: one per edition (wNN-brief.bin Chinese, wNN-brief-en.bin English); the site language picks the button,
   // bilingual mode offers both. The first [data-pdf] button is what the weekend list's PDF chip (ch=pdf) presses.
   const pdfBtns = () => {
-    const zh = B.pdf ? `<button class="btn ghost" data-pdf="${B.pdf}" data-tag="精讲">${S.lang === 'both' ? '下载 PDF（中文）' : t('Download PDF', '下载 PDF')}</button>` : '';
+    const zh = B.pdf ? `<button class="btn ghost" data-pdf="${B.pdf}" data-tag="${pdfTag}">${S.lang === 'both' ? '下载 PDF（中文）' : t('Download PDF', '下载 PDF')}</button>` : '';
     const en = B.pdfEn ? `<button class="btn ghost" data-pdf="${B.pdfEn}" data-tag="condensed-EN">${S.lang === 'both' ? 'Download PDF (English)' : t('Download PDF', '下载 PDF')}</button>` : '';
     // the printable practice workbook (wNN-workbook.bin): strips at true paper scale, printed at 100 % and measured with a ruler
     const wb = B.workbook ? `<button class="btn ghost" data-pdf="${B.workbook}" data-tag="ECG-workbook">${t('ECG practice workbook (print at 100 %, measure with a ruler)', '心电图练习册（100 % 打印，拿尺子量）')}</button>` : '';
@@ -436,9 +441,9 @@ function drawBrief(el, wk, ch) {
   window.scrollTo({ top: 0, behavior: 'instant' });   // html has scroll-behavior: smooth; a new page must start at the top
   if (!ch || ch === 'pdf') {                                                   // contents page
     const total = rest.reduce((s, c) => s + mins(c), 0), done = rest.filter(c => read[c.id]).length;
-    el.innerHTML = `${back}<div class="card"><h2>${t('Weekend', '周末')} ${wk} · ${t('Condensed book', '精讲版')}</h2>
-      <p class="muted">${t('Everything this weekend tests, with the EMALB answer first; the full lessons stay under the weekend as reference.', '这个周末会考的都在这里，答案以 EMALB 为准；完整课程折在周末下面当参考，有时间再上。')}</p>
-      <p class="tiny muted">${t('Pass card', '必过卡')} ~10 min · ${rest.length} ${t('chapters', '章')} ~${total} min · ${t('read', '已读')} ${done}/${rest.length}</p>
+    el.innerHTML = `${back}<div class="card"><h2>${t('Weekend', '周末')} ${wk} · ${pic ? t('Picture textbook', '图解教科书') : t('Condensed book', '精讲版')}</h2>
+      <p class="muted">${pic ? t('Each chapter follows one patient: pictures with numbered notes, worked examples, then a short list to remember. Written in Chinese with the English terms beside them.', '每一章跟着一个病人：看图讲道理，配例题，最后是「记住这几件事」。') : t('Everything this weekend tests, with the EMALB answer first; the full lessons stay under the weekend as reference.', '这个周末会考的都在这里，答案以 EMALB 为准；完整课程折在周末下面当参考，有时间再上。')}</p>
+      <p class="tiny muted">${card ? `${t('Pass card', '必过卡')} ~10 min · ` : ''}${rest.length} ${t('chapters', '章')} ~${total} min · ${t('read', '已读')} ${done}/${rest.length}</p>
       ${nav('')}
       <div class="list-wrap">
         ${card ? `<button class="list-item${read.card ? ' done' : ''}" data-go="card"><span><b>${ttl(card)}</b><div class="tiny">${kick(card)} · ~10 min</div></span><span class="tag-count">${read.card ? t('Read', '已读') : t('Open', '打开')}</span></button>` : ''}
@@ -470,7 +475,7 @@ function drawBrief(el, wk, ch) {
   if (k < 0) { go(''); return; }
   const c = chaps[k], prev = chaps[k - 1], next = chaps[k + 1], key = keyOf(c);
   const sw = S.lang === 'both' && hasEn(c) ? `<div class="cls-book-lang"><button data-blang="zh" class="${bothEn ? '' : 'cur'}">中文</button><button data-blang="en" class="${bothEn ? 'cur' : ''}">English</button></div>` : '';
-  const note = S.lang === 'en' && !hasEn(c) ? `<p class="tiny muted">${t('This chapter is in Chinese for now; its English edition is being written.', '')}</p>` : '';
+  const note = S.lang === 'en' && !hasEn(c) ? `<p class="tiny muted">${pic ? t('This book is written in Chinese, with the English terms beside them.', '') : t('This chapter is in Chinese for now; its English edition is being written.', '')}</p>` : '';
   el.innerHTML = `${back}<div class="card">${nav(key)}${sw}${note}<div class="cls-book">${body(c)}</div>
     <div class="btn-row" style="margin-top:14px">
       ${prev ? `<button class="btn ghost" data-go="${keyOf(prev)}">← ${S.lang === 'en' && prev.en ? esc(prev.en) : esc(prev.title)}</button>` : ''}
@@ -603,9 +608,9 @@ const LABS = { 3: { id: 'ecg', en: 'ECG lab', zh: '心电图练习室', sub: '7 
 // the numbers room exists per weekend: lab id "numbers" is Weekend 4 (kept for old links), "numbers5" is Weekend 5
 const isNum = id => /^numbers\d*$/.test(id || ''), numWk = id => +String(id).slice(7) || 4, numKey = id => 'num:w' + String(numWk(id)).padStart(2, '0');
 // case levels (出车关卡): one patient, one decision at a time; she answers first, the teacher talks after (src/caselevel.js)
-const CASES = { 3: [{ id: 'chestpain', file: './case-w03-chestpain.js?v=94', en: 'Chest pain call', zh: '胸痛出车', sub: '14 decisions, about 10 min', subZh: '14 个决定，约 10 分钟' }],
-  4: [{ id: 'thigh', file: './case-w04-thigh.js?v=94', en: 'The thigh under the coil', zh: '钢卷下的大腿', sub: '16 decisions, about 12 min', subZh: '16 个决定，约 12 分钟' }],
-  5: [{ id: 'checkout', file: './case-w05-checkout.js?v=94', en: 'The arrest at the checkout', zh: '收银台前的心跳骤停', sub: '18 decisions, about 14 min', subZh: '18 个决定，约 14 分钟' }] };
+const CASES = { 3: [{ id: 'chestpain', file: './case-w03-chestpain.js?v=95', en: 'Chest pain call', zh: '胸痛出车', sub: '14 decisions, about 10 min', subZh: '14 个决定，约 10 分钟' }],
+  4: [{ id: 'thigh', file: './case-w04-thigh.js?v=95', en: 'The thigh under the coil', zh: '钢卷下的大腿', sub: '16 decisions, about 12 min', subZh: '16 个决定，约 12 分钟' }],
+  5: [{ id: 'checkout', file: './case-w05-checkout.js?v=95', en: 'The arrest at the checkout', zh: '收银台前的心跳骤停', sub: '18 decisions, about 14 min', subZh: '18 个决定，约 14 分钟' }] };
 // learning path (classroom/paths.json → index.paths[wk]): the one order to take a weekend in; steps are lessons or labs/case levels
 const pathOf = wk => ((DOC.index && DOC.index.paths) || {})[wk] || null;
 const onPath = id => Object.values((DOC.index && DOC.index.paths) || {}).some(P => P.steps.some(s => s.id === id));
@@ -638,7 +643,7 @@ async function drawQuiz(el, wk) {
   if (!QZ) { location.hash = '#/aet/class'; return; }
   el.innerHTML = `<a class="back-link" href="#/aet/class">← ${t('All lessons', '全部课程')}</a><div class="card cls-stage"><h2>${t('Detailed quiz', '详细测验')} · ${t('Weekend', '周末')} ${wk}</h2>
     <p class="muted">${t(esc(QZ.title), esc(QZ.titleZh || QZ.title))}</p><div id="labHost">${t('Loading…', '加载中…')}</div></div>`;
-  const { weekQuiz } = await import('./weekquiz.js?v=94');
+  const { weekQuiz } = await import('./weekquiz.js?v=95');
   weekQuiz(el.querySelector('#labHost'), store, QZ, wk);
 }
 async function drawCases(el, wk, n) {
@@ -649,7 +654,7 @@ async function drawCases(el, wk, n) {
     el.innerHTML = `<a class="back-link" href="#/aet/class?sc=${wk}">← ${t('All scenarios', '全部病例')}</a><div class="card cls-stage"><h2>${t(esc(S.title.en), esc(S.title.zh))}</h2>
       <p class="muted">${t('Full scenario', '完整病例')} ${n} / ${ALL.length} · ${t('Weekend', '周末')} ${wk} · ${t(esc(S.sub.en), esc(S.sub.zh))}</p>
       <div id="labHost">${t('Loading…', '加载中…')}</div></div>`;
-    const { caseLevel } = await import('./caselevel.js?v=94');
+    const { caseLevel } = await import('./caselevel.js?v=95');
     caseLevel(el.querySelector('#labHost'), store, S, { audio: audioURL });
     const nx = ALL.find(c => c.n === n + 1);
     if (nx) { const host = el.querySelector('#labHost'); new MutationObserver((m, o) => { const e = host.querySelector('.case-end .btn-row'); if (e && !e.querySelector('[data-scnext]')) {
@@ -670,7 +675,7 @@ async function drawLab(el, params) {
     const DR = (DOC.drills || {})[wk];
     if (!DR) { location.hash = '#/aet/class'; return; }
     el.innerHTML = `<a class="back-link" href="#/aet/class">← ${t('All lessons', '全部课程')}</a><div id="labHost"></div>`;
-    const { drillLab } = await import('./drill.js?v=94');
+    const { drillLab } = await import('./drill.js?v=95');
     drillLab(el.querySelector('#labHost'), store, DR, { wk, img: id => `${dataBase}img/drill/w${w2}/${encodeURIComponent(id)}.webp` });
     return;
   }
@@ -680,21 +685,21 @@ async function drawLab(el, params) {
       <p class="muted">${t('One patient, one decision at a time. You answer first; the teacher talks after. A wrong answer shows what it does to the patient, then you choose again. What you miss comes back next time.',
         '一个病人，一次一个决定。你先答，老师后说。选错了先看病人会怎样，再选一次。没记住的下次开头再考。')}</p>
       <div id="labHost">${t('Loading…', '加载中…')}</div></div>`;
-    const [{ caseLevel }, { LEVEL }] = await Promise.all([import('./caselevel.js?v=94'), import(c.file)]);
+    const [{ caseLevel }, { LEVEL }] = await Promise.all([import('./caselevel.js?v=95'), import(c.file)]);
     caseLevel(el.querySelector('#labHost'), store, LEVEL, { audio: audioURL });
     return;
   }
   if (isNum(params.lab)) {
     el.innerHTML = `<a class="back-link" href="#/aet/class">← ${t('All lessons', '全部课程')}</a><div class="card cls-stage"><h2>${t('Numbers room', '数字练习室')} · ${t('Weekend', '周末')} ${numWk(params.lab)}</h2>
       <div id="labHost">${t('Loading…', '加载中…')}</div></div>`;
-    const { numLab } = await import('./numlab.js?v=94');
+    const { numLab } = await import('./numlab.js?v=95');
     numLab(el.querySelector('#labHost'), store, numWk(params.lab));
     return;
   }
   el.innerHTML = `<a class="back-link" href="#/aet/class">← ${t('All lessons', '全部课程')}</a><div class="card cls-stage"><h2>${t('ECG lab', '心电图练习室')} · ${t('Weekend', '周末')} 3</h2>
     <p class="muted">${t('Seven short steps. Every idea is drawn on a real-scale strip, and every step ends in practice. Do them in order the first time; after that, jump to the drill.', '七个短步骤。每个概念都画在真实比例的条带上，每一步都以练习收尾。第一遍按顺序做；之后直接跳到训练。')}</p>
     <div id="labHost">${t('Loading…', '加载中…')}</div></div>`;
-  const { ecgLab } = await import('./ecglab.js?v=94');
+  const { ecgLab } = await import('./ecglab.js?v=95');
   ecgLab(el.querySelector('#labHost'), store, params, { audio: audioURL });
 }
 

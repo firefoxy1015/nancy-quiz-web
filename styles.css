@@ -937,6 +937,19 @@ body.cls-playing .view-root { padding-bottom: 170px; }
 @media (max-width: 520px) { .cls-book .card-grid { grid-template-columns: 1fr; } .cls-book { font-size: 1rem; } }
 /* review-book chapters (Weekend 6 on): a small source line, hand-drawn SVG figures, 12-lead figures from the ECG engine.
    The figures are drawn for white paper, so they keep a white card in dark mode. */
+/* picture textbook (W7 on): a lesson illustration with a numbered legend; "on the road" and "remember" boxes.
+   The chapters carry print widths (a scoped <style> and inline width:NN%) for the A5 PDF; on screen the picture fills the column. */
+.cls-book .pic { margin: 14px 0 20px; }
+.cls-book .pic img { display: block; width: auto !important; height: auto; max-width: min(100%, 560px); max-height: 86vh; margin: 0 auto !important; border-radius: 8px; border: 1px solid var(--line-strong); background: #fff; }
+.cls-book .pic .cap { font-weight: 700; color: var(--accent); margin: 8px 0 6px; }
+.cls-book .pic ol.legend { list-style: none; padding: 0; margin: 0; }
+.cls-book .pic ol.legend li { position: relative; padding-left: 32px; margin-bottom: 7px; }
+.cls-book .pic ol.legend .n { position: absolute; left: 0; top: .22em; width: 22px; height: 22px; border-radius: 50%; background: var(--accent); color: #fff; font: 700 .76rem/22px system-ui, sans-serif; text-align: center; }
+.cls-book .road { border-left: 4px solid #e0b553; border-radius: 0 8px 8px 0; padding: 10px 14px; margin: 12px 0; background: color-mix(in srgb, #e0b553 14%, var(--bg-tint)); font-size: .97rem; }
+.cls-book .road b:first-child { color: #a16207; }
+:root[data-theme="dark"] .cls-book .road b:first-child { color: #fbbf24; }
+.cls-book .remember { border-radius: 8px; padding: 12px 16px 6px; margin: 22px 0 6px; background: var(--accent-soft); }
+.cls-book .remember b:first-child { display: block; color: var(--accent); margin-bottom: 6px; }
 .cls-book p.src { font-size: .76rem; color: var(--ink-3); margin: -2px 0 8px; line-height: 1.4; }
 .cls-book svg.fig { display: block; width: 100%; max-width: 560px; height: auto; margin: 10px auto 14px; }
 :root[data-theme="dark"] .cls-book svg.fig { background: #fff; color: #1d2326; border-radius: 8px; padding: 8px; box-sizing: border-box; }
