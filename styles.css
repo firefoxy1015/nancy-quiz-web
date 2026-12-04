@@ -965,6 +965,12 @@ body.cls-playing .view-root { padding-bottom: 170px; }
 .cls-book .w6ecg .st { font-size: .68rem; font-weight: 700; text-align: right; line-height: 1.2; min-height: 1.2em; } .cls-book .w6ecg .up .st { color: #d0383b; } .cls-book .w6ecg .down .st { color: #3b6fd6; }
 .cls-book .w6ecg .key { font-size: .74rem; color: var(--ink-3); line-height: 1.4; margin-top: 2px; }
 .cls-book .w6ecg .key .k { font-weight: 700; } .cls-book .w6ecg .key .up { color: #d0383b; } .cls-book .w6ecg .key .down { color: #3b6fd6; }
+.cls-book .w6ecg .ecg .ov-s { stroke-width: .45; } .cls-book .w6ecg .ecg .ov-a { stroke-width: .6; } .cls-book .w6ecg .ecg .ov-ct { fill: #fff; font-weight: 700; } .cls-book .w6ecg .ecg .ov-q { fill: #0d5c5c; font-weight: 700; }
+.cls-book .w6ecg .ecg .ov-band { fill: rgba(13,92,92,.14); } .cls-book .w6ecg .ecg .ov-box { fill: rgba(13,92,92,.14); stroke: #0d5c5c; stroke-width: .3; }
+.cls-book .w6ecg.strip .ecg text.lab { font: 700 3px "Noto Sans", sans-serif; } .cls-book .pic .w6ecg { margin: 0 auto 4px; }
+/* picture textbook, W1-6: the "listen along" line under a chapter title names the English podcast episode the chapter follows */
+.cls-book .pod { font-size: .86rem; line-height: 1.5; color: var(--ink-3); margin: -6px 0 14px; padding: 6px 12px; border: 1px solid var(--line-strong); border-radius: 8px; }
+.cls-book .pod b { color: var(--accent); margin-right: 6px; } .cls-book .pod .en { display: block; font-size: .78rem; }
 /* the brief's chapter chips, the folded reference lessons, the school quiz Q→A */
 .cls-plan { display: grid; gap: 6px; }
 .cls-plan-row { display: flex; gap: 6px; }

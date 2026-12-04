@@ -1,15 +1,15 @@
 // BC EMR/PCP Exam Prep v2 — core: state, i18n, router, data, home/guide
 // NOTE: keep the ?v= build tag in sync across index.html and these imports —
 // without it browsers serve stale modules after a deploy.
-import { renderWrittenHub, renderPractice, renderMock, renderWrong, renderAetHub } from './exam.js?v=95';
-import { renderPracticalHub, renderScenarioList, renderScenarioPlayer, renderRubricBrowser, renderAutoFails } from './scenario.js?v=95';
-import { renderPlay } from './play.js?v=95';
-import { renderStudyHub, renderStudySection, renderJurisHub, renderExamInfo } from './study.js?v=95';
-import { renderExaminerHub, renderExaminerRun, renderExaminerLog } from './examiner.js?v=95';
-import { renderPortal } from './portal.js?v=95';
-import { renderAetClass } from './aetclass.js?v=95';
-import { renderBackup } from './backup.js?v=95';
-import { renderHome, placeOf } from './home.js?v=95';
+import { renderWrittenHub, renderPractice, renderMock, renderWrong, renderAetHub } from './exam.js?v=96';
+import { renderPracticalHub, renderScenarioList, renderScenarioPlayer, renderRubricBrowser, renderAutoFails } from './scenario.js?v=96';
+import { renderPlay } from './play.js?v=96';
+import { renderStudyHub, renderStudySection, renderJurisHub, renderExamInfo } from './study.js?v=96';
+import { renderExaminerHub, renderExaminerRun, renderExaminerLog } from './examiner.js?v=96';
+import { renderPortal } from './portal.js?v=96';
+import { renderAetClass } from './aetclass.js?v=96';
+import { renderBackup } from './backup.js?v=96';
+import { renderHome, placeOf } from './home.js?v=96';
 
 /* ---------------- state ---------------- */
 const LS_KEY = 'bcprep2';

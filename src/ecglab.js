@@ -2,8 +2,8 @@
 // Every concept is drawn on a real-scale strip from ecgstrip.js, and every step ends in practice with instant feedback.
 // Seven steps: one beat → the paper → rate → the six steps → rhythm atlas → rhythm drill → the 12-lead.
 // Progress and drill scores stay on this device through the store the caller passes in (prefix aetclass:).
-import { t, esc, bi } from './app.js?v=95';
-import { RHYTHMS, RHYTHM, GROUPS, makeStrip, stripSVG, overlaysSVG, customStrip, beat, make12, LAYOUT, WALLS, PATTERNS, wallOf, rng, NOISE } from './ecgstrip.js?v=95';
+import { t, esc, bi } from './app.js?v=96';
+import { RHYTHMS, RHYTHM, GROUPS, makeStrip, stripSVG, overlaysSVG, customStrip, beat, make12, LAYOUT, WALLS, PATTERNS, wallOf, rng, NOISE } from './ecgstrip.js?v=96';
 
 const STEPS = [['beat', 'One beat', '一个心跳'], ['paper', 'The paper', '格子与量尺'], ['rate', 'Rate', '算心率'], ['six', 'Six steps', '六步法'],
   ['atlas', 'Rhythm atlas', '节律图鉴'], ['drill', 'Rhythm drill', '节律训练'], ['twelve', '12-lead', '12 导联']];
@@ -503,7 +503,7 @@ export function ecgLab(host, store, params = {}, io = {}) {
         <ol class="ecg-list"><li>${t('Request ACP intercept.', '请求 ACP 拦截。')}</li><li>${t('Therapy pads on, anterior-lateral, wires toward the head, before loading.', '贴治疗电极：前侧位、导线朝头，上车前贴好。')}</li><li>${t('Transmit to the receiving hospital.', '传输给接收医院。')}</li><li>${t('A PCP STEMI pathway exists and transport is under 60 minutes: take it. Otherwise ACP intercept and early notification. Start an IV en route; never delay transport for it.', '有 PCP STEMI 通路且转运 < 60 分钟：走通路。否则 ACP 拦截 + 尽早通知医院。途中开通静脉；绝不为它延误转运。')}</li></ol>
         ${note('Before you treat, say out loud what else it could be: aortic dissection (tearing pain to the back, unequal arm pressures: no ASA, no nitroglycerin), pulmonary embolism, tension pneumothorax, and the ordinary gastrointestinal causes. The ECG says STEMI but the patient looks fine: check the leads. The patient looks like death but the ECG is normal: believe your eyes.',
           '治疗前先说出口「还可能是什么」：主动脉夹层（撕裂样痛向背、双臂血压不等：不给阿司匹林 ASA、不给硝酸甘油 nitroglycerin）、肺栓塞、张力性气胸，以及普通的胃肠原因。心电图说 STEMI 但病人看着没事：查导联。病人看着要死但心电图正常：信自己的眼睛。', 'ecg-key')}
-        <p><a class="btn ghost" href="#/aet/class?brief=3&ch=ch-12lead">${t('Full detail: condensed book, chapter 4', '完整细节：精讲第 4 章')}</a></p>`;
+        <p><a class="btn ghost" href="#/aet/class?brief=3&ch=ch-lead12">${t('Full detail: picture textbook, chapter 9', '完整细节：图解教科书第 9 章')}</a></p>`;
     }
   }
 }
