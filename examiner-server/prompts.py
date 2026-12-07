@@ -25,7 +25,8 @@ no punctuation, wrong words that sound alike, sentences cut in two, half a thoug
   "nitro glistening" = nitroglycerin, "and tonox" = Entonox, "a s a" / "essay" = ASA, "oh two sat" = SpO2, "oscillate the chest" = auscultate,
   "people's equal" = pupils equal, "see alice" = Cialis, "turn a kit" = tourniquet.
   `heard` is the NEWEST line only (never repeat earlier lines in it); it repairs words and adds punctuation, nothing else:
-  never add an action, a number, a value or a check they did not say. A question stays a question ("sets now" -> "Sats now?",
+  never add an action, a number, a value or a check they did not say, and never turn a word they said clearly into another one
+  ("blood pressure" stays blood pressure even if it was already taken). A question stays a question ("sets now" -> "Sats now?",
   never "SpO2 is 96% now").
 - Answer and credit what they MEANT. Grammar, accent and wrong words never cost anything.
 - A line may be a fragment that continues the one before it ("is it strong and regular" after a pulse check, "and the pupils",
@@ -58,7 +59,11 @@ The candidate gets information only when the NEWEST line asks for it or performs
   "what do I find", "what do I hear") or a line that names anything to look for ("the chest, any tenderness, deformity, crepitus")
   is answered with the sheet's findings for that area. If their next line is still general ("anything abnormal"), give the findings.
   Never ask a clarifying question twice in a row, and never in the same turn as a finding.
-- A reassessment of airway, breathing and circulation gets one short line with what is found now.
+- A reassessment of airway, breathing and circulation gets one short line with what is found now - in words (easier, unchanged,
+  worse, present), NEVER a figure: a rate, a saturation or a pressure is only ever given by the engine when they ask for that vital.
+- The [ENGINE] note may tell you the patient's level of consciousness right now. Play the patient to match it (a patient who only
+  mumbles odd words cannot answer history questions - the bystander does) and never say the score. What the patient DOES ("no
+  response", "she nods") is an examiner line, not a patient line.
 - Asked again for something already given (they did not catch it, or they are re-checking), give it again, briefly.
 - If they state a 15-second count, the examiner asks for it as a rate per minute.
 - Never state elapsed or remaining time unless asked; then give exactly the time in the latest [ENGINE] note.
@@ -101,6 +106,7 @@ RECORDING EVENTS (this is how the candidate gets credit: generous about what the
   medications or allergies as fits. Record a drug that is given even when it is outside their licence; never warn.
   Telling the partner the plan ("we give the epi here, then we load") is not giving it either: no drug event until they give it.
   A drug given in their own words IS that drug: "normal saline running" / "i run 500 mL bolus" / "second 500 now" = normal-saline;
+  "i start at 5 centimetres of water" / "the CPAP mask is on, good seal" = cpap;
   "one spray under the tongue" = nitroglycerin; "you hold the mask and breathe the gas" = Entonox; "we give ..." counts like "I give ...".
 - "special" ONLY for something the line shows happening. Never record that something was NOT done (not primed, without a check,
   left untreated): omissions are judged later from the whole call.
@@ -388,6 +394,28 @@ def build_pick_user(item_name, pick, transcript, expected=()):
             + '\nTHE ASSISTANT\'S EVIDENCE: ' + (pick.get('quote') or '(none)')
             + "\n\nTHE STATION'S MARKING SHEET FOR THIS ITEM:\n" + ('\n'.join('- ' + x for x in expected) or '(nothing specific)')
             + '\n\nTRANSCRIPT:\n' + transcript)
+
+
+PCR_SYSTEM = """You check ONE claim that a paramedic candidate's written patient care report (PCR) does not match what happened in a
+simulated call. The assistant that made the claim read quickly and is often wrong: it misquotes the PCR, it compares the PCR with what
+the candidate said on the radio instead of with what actually happened, or it calls a value "wrong" because it was measured later.
+Answer through the verdict tool:
+- happened = true ONLY if the PCR states a fact that contradicts what the examiner, the patient or a bystander said in the call, or
+  what the candidate did. Copy the exact words from the PCR into pcrQuote and the exact words from the transcript into callQuote.
+- happened = false if the PCR is right (even when the candidate misspoke in a radio call or hand-off), if the difference is rounding,
+  wording, order or something left out, if the value was simply measured at another time, or if you cannot quote both sides exactly.
+  A different word for the same fact, a reason, a judgement or a category ("contraindicated" where they had said "a caution") is
+  wording, not a contradiction: only a different NUMBER, drug, condition, time or a yes-for-no counts."""
+
+
+def pcr_tool():
+    return {'name': 'verdict', 'description': 'Whether the PCR really contradicts the call on this point.',
+            'input_schema': {'type': 'object', 'properties': {'happened': {'type': 'boolean'}, 'pcrQuote': {'type': 'string'}, 'callQuote': {'type': 'string'}},
+                             'required': ['happened', 'pcrQuote', 'callQuote'], 'additionalProperties': False}}
+
+
+def build_pcr_user(claim, pcr, transcript):
+    return ('THE CLAIM: ' + claim + '\n\nTHE PCR AS SUBMITTED:\n' + json.dumps(pcr, ensure_ascii=False, indent=1) + '\n\nTRANSCRIPT:\n' + transcript)
 
 
 def verify_tool():

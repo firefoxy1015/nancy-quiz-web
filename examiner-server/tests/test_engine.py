@@ -853,3 +853,195 @@ def test_the_audit_gives_no_exam_credit_for_the_rapid_body_survey_line():
     assert not any(e['name'] == 'pe-back' for e in events)
     events, _ = engine.apply_audit(VOICE_SHEET, 'pcp', live, {'credits': [{'eid': 'E04', 't': 700, 'quote': 'any pain in your back'}]}, cand)
     assert any(e['name'] == 'pe-back' and e['t'] == 700000 for e in events)
+
+
+# ---------------------------------------------------------------- v99: found by the person-like candidate (tools/voice_human.py)
+def test_a_value_the_sheet_does_not_repeat_is_carried_forward():
+    sh = dict(VOICE_SHEET, vitalsSets=[{'set': 1, 'unlock': {'always': True}, 'bgl': '5.2 mmol/L', 'temp': '37.8 C', 'spo2': '95% on room air'},
+                                       {'set': 2, 'unlock': {'elapsedMs': 600000}, 'spo2': '98% on 15 L NRB'}])
+    later = engine.current_vitals_set(sh, [], 700000)
+    assert later['bgl'] == '5.2 mmol/L' and later['temp'] == '37.8 C' and later['spo2'] == '98% on 15 L NRB'
+    assert engine.format_vital(later, 'blood-glucose', []) == 'Blood sugar is 5.2 mmol/L.'
+    assert engine.format_vital({'spo2': '94% on CPAP 7.5 cmH2O'}, 'pulse-oximetry', []) == 'SpO2 is 94% on CPAP.'   # she may be on another setting
+
+
+def test_before_we_load_is_a_plan_not_a_move():
+    sh = dict(sheet(), keywordEvents=[])
+    got = engine.keyword_events('and we preheat the ambulance to 30 degrees before we load the patient', sh, 22000, [])
+    assert not [e for e in got if e['name'].startswith('move:')]
+    got = engine.keyword_events('now we load her into the ambulance', sh, 22000, [])
+    assert [e['name'] for e in got if e['name'].startswith('move:')] == ['move:load']
+
+
+def test_roll_and_roll_back_is_one_move_with_one_reassessment():
+    s, e, closing = perfect()
+    s = dict(s, majorMoves=['log-roll', 'lift-to-cot', 'load'])
+    base = [x for x in e if not x['name'].startswith('move:') and x['name'] != 'ongoing-abc-i']
+    moves = [ev(10, 'move:log-roll'), ev(10.2, 'ongoing-abc-i'), ev(10.8, 'move:log-roll'),          # roll, re-check, roll back
+             ev(12, 'move:lift-to-cot'), ev(12.3, 'ongoing-abc-i'), ev(12.6, 'move:load'), ev(12.9, 'ongoing-abc-i')]
+    rows = engine.score(s, 'pcp', sorted(base + moves, key=lambda x: x['t']), 21 * M, closing=closing)['rows']
+    assert not [r for r in rows if r['itemId'] == 'ongoing-abc-i'], rows
+    moves = [ev(10, 'move:log-roll'), ev(10.8, 'move:log-roll'),                                      # no re-check anywhere near the roll
+             ev(16, 'move:lift-to-cot'), ev(16.3, 'ongoing-abc-i'), ev(16.6, 'move:load'), ev(16.9, 'ongoing-abc-i')]
+    rows = engine.score(s, 'pcp', sorted(base + moves, key=lambda x: x['t']), 21 * M, closing=closing)['rows']
+    assert [r for r in rows if r['itemId'] == 'ongoing-abc-i']
+
+
+def test_the_reading_keeps_the_vital_the_candidate_named():
+    assert engine.own_words('helen i need check your blood pressure now', 'Helen, I need to check your blood sugar now.') == ''
+    assert engine.own_words('b p again', 'BP again?') == 'BP again?'
+    assert engine.own_words('what is her sets now', 'What is her SpO2 now?') == 'What is her SpO2 now?'
+    assert engine.own_words('can i check her peoples', 'Can I check her pupils?') == 'Can I check her pupils?'
+
+
+def test_the_examiners_own_line_about_a_detail_is_not_replaced_by_the_vital():
+    import main
+    asked = [{'name': 'skin-vitals'}]
+    keep = main._strip_vital_lines([{'role': 'examiner', 'text': 'Poor turgor - the skin tents slowly when you pinch it.'}], asked, ["Skin's cool, pale, clammy."])
+    assert len(keep) == 1                                                                       # skin turgor is not the skin vital said again
+    assert main._strip_vital_lines([{'role': 'examiner', 'text': 'Her skin is pale, cool and clammy.'}], asked, ["Skin's cool, pale, clammy."]) == []
+    assert main._strip_vital_lines([{'role': 'examiner', 'text': '5.2 millimoles per litre.'}], [{'name': 'blood-glucose'}], ['Blood sugar is 5.2 mmol/L.']) == []
+    assert main._strip_vital_lines([{'role': 'patient', 'text': 'I feel sick.'}], asked, ["Skin's cool, pale, clammy."]) == [{'role': 'patient', 'text': 'I feel sick.'}]
+
+
+def test_a_hand_over_a_wound_is_not_a_hand_over_report():
+    for line in ['i put my glove hand over it right now to seal it', 'put your hand over the wound', 'i keep one hand over the hole']:
+        assert not engine.REPORT_RX.search(engine.asr_fix(line)) and not engine.HANDOFF_RX.search(engine.asr_fix(line)), line
+    for line in ['hand over', 'we arrive at hospital i hand over to the nurse', 'i give the hand over now', 'handover report']:
+        assert engine.REPORT_RX.search(line) and engine.HANDOFF_RX.search(line), line
+
+
+def test_a_vital_named_beside_vital_signs_is_answered_too():
+    got = [e['name'] for e in engine.vitals_events(engine.asr_fix('now i do vital signs jordan what is your g c s'), 0, [])]
+    assert got == ['blood-pressure', 'pulse', 'respirations', 'gcs']
+    assert [e['name'] for e in engine.vitals_events('repeat vitals', 0, [])] == ['blood-pressure', 'pulse', 'respirations']   # nothing extra unless named
+    assert engine.vitals_events('do you have a history of high blood sugar', 0, []) == []
+
+
+def test_lift_then_load_within_a_minute_is_one_sequence():
+    s, e, closing = perfect()
+    base = [x for x in e if not x['name'].startswith('move:') and x['name'] != 'ongoing-abc-i']
+    moves = [ev(12, 'move:lift-to-cot'), ev(12.1, 'ongoing-abc-i'), ev(12.3, 'move:load')]            # lift, re-check, load 13 s later, then vitals
+    rows = engine.score(s, 'pcp', sorted(base + moves, key=lambda x: x['t']), 21 * M, closing=closing)['rows']
+    assert not [r for r in rows if r['itemId'] == 'ongoing-abc-i'], rows
+    moves = [ev(8, 'move:lift-to-cot'), ev(8.2, 'ongoing-abc-i'), ev(12.3, 'move:load')]              # the load four minutes later is its own move
+    rows = engine.score(s, 'pcp', sorted(base + moves, key=lambda x: x['t']), 21 * M, closing=closing)['rows']
+    assert [r for r in rows if r['itemId'] == 'ongoing-abc-i']
+
+
+CPAP_SHEET = dict(VOICE_SHEET, drugs=[{'key': 'cpap', 'namesEn': ['CPAP', 'CPAP mask']}, {'key': 'normal-saline', 'namesEn': ['normal saline', 'saline']}])
+
+
+def test_a_dose_in_her_own_words_counts_during_the_call_when_the_drug_was_just_named():
+    prior = [{'t': 538000, 'readings': ['ok sir i am going to put a see pap mask on you now', 'Okay sir, I am going to put a CPAP mask on you now.']}]
+    go = lambda line, t=558000, p=prior: [e['name'] for e in engine.context_drug_events(engine.spellings(line), CPAP_SHEET, t, p, set())]
+    assert go('i start at 5 centimeters of water at 5 liters per minute') == ['drug:cpap']
+    assert go('i will start at 5 centimeters of water') == [] and go('peep valve at 5 centimeters water') == []     # a plan; another device
+    assert go('i start at 5 centimeters of water', t=900000) == []                                                 # the drug was named too long ago
+    saline = [{'t': 596000, 'readings': ['i v is in normal sailing running', 'IV is in, normal saline running.']}]
+    assert go('i run second 500 m l now', t=650000, p=saline) == ['drug:normal-saline']
+    assert go('do you want 500 m l', t=650000, p=saline) == []
+
+
+def test_the_examiner_model_cannot_invent_a_vital_figure():
+    import main
+    known = {'32', '84', '89', '15', '112'}
+    fix = lambda t: (main._no_invented_figures({'role': 'examiner', 'text': t}, known) or {}).get('text')
+    assert fix("Breathing's easier now, respiratory rate 24, SpO2 is 94%.") == "Breathing's easier now."
+    assert fix("He's breathing 32 times a minute, shallow and laboured.") == "He's breathing 32 times a minute, shallow and laboured."   # the sheet's own figure
+    assert fix("Airway's clear, breathing's unchanged, radial pulse is present.") == "Airway's clear, breathing's unchanged, radial pulse is present."
+    assert fix('Resps were 24 and SpO2 was 94%.') is None
+    assert main._no_invented_figures({'role': 'patient', 'text': 'About 8 out of 10.'}, known)['text'] == 'About 8 out of 10.'
+
+
+def test_general_health_in_the_words_candidates_use_and_a_distal_pulse_is_not_the_pulse():
+    sh = dict(VOICE_SHEET, expected=VOICE_SHEET['expected'] + [
+        {'eid': 'E09', 'itemId': 'fe-general-health', 'weight': 5, 'licence': 'both', 'phase': 'fe', 'actionEn': 'FE - General health', 'triggers': []}])
+    after_vitals = [{'t': 300000, 'name': 'vitals-set-1-complete', 'eids': []}]
+    assert 'fe-general-health' in [e['name'] for e in engine.trigger_events('does she have any other health problems like asthma', sh, 'pcp', 600000, after_vitals)]
+    assert 'fe-general-health' in [e['name'] for e in engine.trigger_events('how is your general health have you been sick recently', sh, 'pcp', 600000, after_vitals)]
+    assert 'fe-general-health' not in [e['name'] for e in engine.trigger_events('any chest pain', sh, 'pcp', 600000, after_vitals)]
+    pulse = [{'t': 0, 'name': 'pulse', 'eids': [], 'quote': 'x', 'components': []}]
+    assert engine.guard_model_events(pulse, ['i check the distal pulse and sensation in his right hand'], VOICE_SHEET) == []
+    assert [e['name'] for e in engine.guard_model_events(pulse, ['i check his radial pulse rate'], VOICE_SHEET)] == ['pulse']
+    assert [e['name'] for e in engine.vitals_events(engine.asr_fix('i reassess his breathing and sets again'), 0, [])] == ['pulse-oximetry']
+
+
+def test_the_plan_told_to_the_partner_is_not_the_move():
+    for line in ['partner get the scoop stretcher ready we load him fast', 'partner we get him on spine board head up 30 degrees and load fast',
+                 'before we load him i check a b c', 'i want him on the stretcher soon', 'we will load him when the splint is on']:
+        assert engine.move_is_plan(line), line
+    for line in ['we load him now lets go', 'partner lets load', 'on 3 we lift', 'we going to lift you to the stretcher now', 'he is on the stretcher',
+                 'i will now lift him to the cot now']:
+        assert not engine.move_is_plan(line), line
+    load = [{'t': 0, 'name': 'move:load', 'eids': [], 'quote': 'we load him fast', 'components': []}]
+    assert engine.guard_model_events(load, ['partner get the scoop stretcher ready we load him fast'], sheet()) == []
+    assert [e['name'] for e in engine.guard_model_events(load, ['ok partner lets load him to the ambulance now'], sheet())] == ['move:load']
+    assert not [e for e in engine.keyword_events('partner get the stretcher ready we load him into the ambulance fast', sheet(), 0, []) if e['name'] == 'move:load']
+
+
+def test_analgesia_after_a_burn_dressing_is_not_the_fracture_line():
+    s, e, closing = perfect('non-rtc')
+    s = dict(s, painManagement={'applies': True, 'indicatedForPcp': True, 'realignmentEvent': 'burn-dressed'})
+    late = [x for x in e if not x['name'].startswith('drug:') and x['name'] != 'skill-fracture-mgmt'] + [
+        ev(11.6, 'burn-dressed'), ev(12.2, 'drug:acetaminophen'), ev(12.3, 'drug:ibuprofen'), ev(12.4, 'drug:entonox')]
+    rows = engine.score(s, 'pcp', sorted(late, key=lambda x: x['t']), 21 * M, closing=closing)['rows']
+    assert [r['weight'] for r in rows if r['itemId'] == 'pain-management'] == [100]                    # a sheet that says nothing: the fracture rule
+    s2 = dict(s, painManagement=dict(s['painManagement'], lateIsDetrimental=False))
+    rows = engine.score(s2, 'pcp', sorted(late, key=lambda x: x['t']), 21 * M, closing=closing)['rows']
+    assert not [r for r in rows if r['itemId'] == 'pain-management'], rows
+
+
+def test_the_saturation_is_given_for_what_the_patient_is_on():
+    f = lambda text, o2: engine.format_vital({'spo2': text}, 'pulse-oximetry', [], on_oxygen=o2)
+    assert f('98% on 15 L NRB', False) == 'SpO2 is 98%.'                                   # "but i had not put oxygen on him yet"
+    assert f('98% on 15 L NRB', True) == 'SpO2 is 98% on 15 L NRB.'
+    assert f('84% on room air, 89% on 15 L NRB (still 89% with a nasal cannula added at 15 L)', False) == 'SpO2 is 84% on room air.'
+    assert f('92% on room air; 96% on 15 L NRB', True) == 'SpO2 is 92% on room air; 96% on 15 L NRB.'
+    assert f('94% on CPAP 7.5 cmH2O', True) == 'SpO2 is 94% on CPAP.' and f('96%', None) == 'SpO2 is 96%.'
+
+
+def test_a_move_at_the_hospital_is_not_a_move_of_the_call():
+    s, e, closing = perfect()
+    extra = [ev(19.9, 'move:lift-to-cot')]                                                   # "we move him to the e r bed", then the hand-off at 20:00
+    extra[0]['quote'] = 'we move him to the e r bed'
+    rows = engine.score(s, 'pcp', sorted(e + extra, key=lambda x: x['t']), 22 * M, closing=closing)['rows']
+    assert not [r for r in rows if r['itemId'] == 'ongoing-abc-i'], rows
+    load = [{'t': 0, 'name': 'move:load', 'eids': [], 'quote': 'x', 'components': []}]
+    assert engine.guard_model_events(load, ['we arrive at trauma centre now help me unload the stretcher'], sheet()) == []
+    assert engine.move_is_plan('ok we need to get him on the cot now with spine control')    # still what must happen, not the lift
+
+
+def test_a_pressure_taken_again_on_purpose_counts_even_seconds_later():
+    bp = lambda t, q: {'t': t, 'name': 'blood-pressure', 'eids': [], 'quote': q, 'components': []}
+    had = [bp(808000, 'what is his b p')]
+    log = [{'t': 808000, 'text': 'what is his b p'}, {'t': 834000, 'text': 'what is his b p after the first 500 m l'}]
+    got, fresh = engine.merge_events(had, [bp(834000, 'what is his b p after the first 500 m l')], log, 834000, respeak=[])
+    assert [e['name'] for e in got] == ['blood-pressure'] and fresh                                  # a new measurement: the next set can unlock
+    log[1] = {'t': 834000, 'text': 'sorry what was the b p'}
+    rs = []
+    got, fresh = engine.merge_events(had, [bp(834000, 'sorry what was the b p')], log, 834000, respeak=rs)
+    assert got == [] and [e['name'] for e in rs] == ['blood-pressure']                               # asked to hear it: answered, counted once
+    assert engine.vitals_events(engine.asr_fix('we reassess b p and chest after every 500 m l target is systolic 90'), 0, []) == []
+    assert [e['name'] for e in engine.vitals_events(engine.asr_fix('i reassess his b p again'), 0, [])] == ['blood-pressure']
+
+
+def test_onto_the_hospital_bed_is_not_a_move_of_the_call():
+    cand = [{'t': 1165000, 'readings': ['we move her to the bed']}]
+    events, _ = engine.apply_audit(VOICE_SHEET, 'pcp', [], {'moves': [{'key': 'lift-to-cot', 't': 1165, 'quote': 'we move her to the bed'}]}, cand)
+    assert events == []
+    cand = [{'t': 600000, 'readings': ['ok we lift her from the bed to the stretcher now']}]
+    events, _ = engine.apply_audit(VOICE_SHEET, 'pcp', [], {'moves': [{'key': 'lift-to-cot', 't': 600, 'quote': 'we lift her from the bed to the stretcher now'}]}, cand)
+    assert [e['name'] for e in events] == ['move:lift-to-cot']
+
+
+def test_sending_for_the_equipment_is_not_the_move():
+    for line in ['Partner, bring the stair chair and the cot to the bottom of the stairs so we can carry him down.',
+                 'partner get the stair chair up here we are carrying him down he is not walking', 'partner bring the stretcher now',
+                 'get the cot ready at the door']:
+        assert engine.move_is_plan(line), line
+    for line in ['we carry him down on the stair chair now', 'ok he is on the stretcher now', 'get him on the cot on 3 1 2 3 lift', 'we lift him to the cot now']:
+        assert not engine.move_is_plan(line), line
+    chair = [{'t': 0, 'name': 'move:lift-to-cot', 'eids': [], 'quote': 'bring the stair chair and the cot', 'components': []}]
+    line = 'Scene is safe. Partner, bring the stair chair and the cot to the bottom of the stairs so we can carry him down.'
+    assert engine.guard_model_events(chair, [line], sheet()) == []

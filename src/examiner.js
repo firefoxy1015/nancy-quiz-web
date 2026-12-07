@@ -3,7 +3,7 @@
 // Voice: browser SpeechRecognition for the candidate, speechSynthesis for the examiner/patient/partner. No backend.
 // Every station is also kept word for word in this browser (localStorage bcprepExaminerLog, last 12) with how each
 // line got in (voice / typed / recognition confidence) and what the examiner credited for it — viewer at #/examiner-log/<sid>.
-import { S, save, bi, t, esc, nav, ico } from './app.js?v=98';
+import { S, save, bi, t, esc, nav, ico } from './app.js?v=99';
 
 const API = (() => {
   try { const o = localStorage.getItem('bcprep2.examinerApi'); if (o) return o; } catch (e) {}
@@ -30,7 +30,7 @@ const persist = (keep = true) => { S.examinerRun = run; save(); if (keep) archiv
    The server stores nothing, so the only copy of a station is the one in this browser. Every station is kept here turn by
    turn (last ARCH_MAX): what the microphone heard, what the examiner answered, what the examiner credited for each line,
    and the grading form — so a wrong deduction or a misheard sentence can be traced afterwards. */
-const ARCH_KEY = 'bcprepExaminerLog', ARCH_MAX = 12, APP_V = 98;
+const ARCH_KEY = 'bcprepExaminerLog', ARCH_MAX = 12, APP_V = 99;
 const newSid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
 function archLoad() {
   try { const a = JSON.parse(localStorage.getItem(ARCH_KEY) || '[]'); return Array.isArray(a) ? a : []; } catch (e) { return []; }
@@ -49,6 +49,7 @@ function archiveRun(r, status) {
   const rec = {
     sid: r.sid, id: r.id, title: sc.titleEn || r.id, type: sc.type || '', track: r.track,
     startedAt: r.startedAt, savedAt: Date.now(), endMs: r.endMs != null ? r.endMs : null,
+    heldMs: r.heldMs || 0,   // time the clock stood still waiting for the examiner's answers
     status: status || (r.result ? 'graded' : r.phase),
     voice: voiceOn(), handsFree: handsFree(), app: APP_V, ua: navigator.userAgent,
     dispatch: [b.dispatchEn, b.dispatchUpdateEn].filter(Boolean).join(' '),
@@ -136,12 +137,13 @@ function speak(lines, force) {
   if ((!voiceOn() && !force) || !lines.length) return Promise.resolve();
   const token = ++speakToken;
   speaking = true;
-  const done = () => { if (token === speakToken) speaking = false; };
+  const done = () => { if (token === speakToken) speaking = false; holdFloor = Date.now(); };
   if (S.examinerNeural !== false && actx && actx.state === 'running') {   // a context the browser has not unlocked plays nothing: use device voices
     return (async () => {
       const bufs = lines.map(l => fetchVoice(l).catch(() => null));   // all lines synthesised in parallel, played in order
       for (let i = 0; i < lines.length; i++) {
-        const b = await bufs[i];
+        const held = holdStart();   // waiting for the voice to arrive is not the candidate's time either
+        const b = await bufs[i].finally(() => holdEnd(held));
         if (token !== speakToken) break;
         if (b) await playBuffer(b); else await browserSpeak([lines[i]], token);
       }
@@ -268,12 +270,13 @@ function finalize(el) {
   const text = pendingText();
   const conf = meanConf(conv.conf.concat(conv.sessConf));
   const alts = [...new Set(pendingAlts().filter(x => x && x.toLowerCase() !== text.toLowerCase()))];
+  const endAt = conv.lastAt;   // when the last word was heard: the silence after it is the system waiting, not the candidate
   clearConvTimers(); resetHeard(); conv.base = conv.seen;   // the open session carries on: what comes next is a new utterance
   if (!document.getElementById('exChat')) { conv.state = 'off'; return; }
   const ta = el.querySelector('#exText'); if (ta) ta.value = '';
   micText = '';
   if (!text) return;
-  conv.queue.push({ text, meta: { via: 'voice', conf, alts } });
+  conv.queue.push({ text, meta: { via: 'voice', conf, alts, endAt } });
   pump(el);
 }
 // one request at a time, in order; whatever was said while a request was out goes together in the next one
@@ -286,7 +289,8 @@ async function pump(el) {
       const confs = items.map(i => i.meta.conf).filter(c => c != null);
       const meta = items.length === 1 ? items[0].meta : {
         via: items.every(i => i.meta.via === 'typed') ? 'typed' : items.some(i => i.meta.via === 'voice-edited') ? 'voice-edited' : 'voice',
-        conf: confs.length ? meanConf(confs) : null, heard: items.map(i => i.meta.heard).filter(Boolean).join('. ') || undefined, alts: [] };
+        conf: confs.length ? meanConf(confs) : null, heard: items.map(i => i.meta.heard).filter(Boolean).join('. ') || undefined, alts: [],
+        endAt: items[items.length - 1].meta.endAt };
       await candidateSays(el, items.map(i => i.text).join('. '), meta);
     }
   } finally { pumping = false; }
@@ -462,8 +466,8 @@ function drawBrief(el) {
       <div class="sc-info"><div class="sc-label">Your partner</div><p>${esc(b.partnerEn || '')}</p></div>
       <div class="notice">${bi('Like the real exam, the examiner only answers what you ask or assess — nothing is volunteered. You cannot see the patient here, so say what you look at or check ("What do I see on approach?", "I\'m looking at his chest — what do I see?", "Radial pulse, rate, rhythm and strength"). If you are vague, the examiner will ask what you are assessing.',
         '和真实考试一样，考官只回答你问到的、你做了评估的内容，不会主动告诉你任何东西。这里你看不到病人，所以要说出你在看什么、查什么（"What do I see on approach?"、"I\'m looking at his chest — what do I see?"、"Radial pulse, rate, rhythm and strength"）。说得含糊，考官会反问你在评估什么。')}</div>
-      ${bi(`${voiceOn() ? 'Voice conversation is on: when you press Begin the examiner reads the dispatch aloud, then says "You may begin" and the 40-minute clock starts. From then on just talk — a short pause sends what you said. You do not have to wait for the examiner: the microphone stays open while it works on a reply, and closes only while its voice is playing.' : 'When you press Begin, the 40-minute clock starts and the examiner says "You may begin." Everything you type is heard by the examiner.'} ${run.brief.dailyLeft} station(s) left today.`,
-           `${voiceOn() ? '语音对话已开：按开始后考官先念派遣信息，然后说 "You may begin"，40 分钟计时开始。之后直接开口说——停顿一下就发送。不用等考官：它在处理时麦克风一直开着，你可以接着说；只有它出声的那几秒麦克风才关。' : '按下开始后 40 分钟计时启动，考官会说 "You may begin."。你输入的每句话考官都听得到。'}今天还剩 ${run.brief.dailyLeft} 场。`)}
+      ${bi(`${voiceOn() ? 'Voice conversation is on: when you press Begin the examiner reads the dispatch aloud, then says "You may begin" and the 40-minute clock starts. From then on just talk — a short pause sends what you said. You do not have to wait for the examiner: the microphone stays open while it works on a reply, and closes only while its voice is playing.' : 'When you press Begin, the 40-minute clock starts and the examiner says "You may begin." Everything you type is heard by the examiner.'} The clock stands still while the examiner is working out its answer: that wait is not counted against you. ${run.brief.dailyLeft} station(s) left today.`,
+           `${voiceOn() ? '语音对话已开：按开始后考官先念派遣信息，然后说 "You may begin"，40 分钟计时开始。之后直接开口说——停顿一下就发送。不用等考官：它在处理时麦克风一直开着，你可以接着说；只有它出声的那几秒麦克风才关。' : '按下开始后 40 分钟计时启动，考官会说 "You may begin."。你输入的每句话考官都听得到。'}考官在想怎么回答的那几秒，考试时钟是停着的，不算你的时间。今天还剩 ${run.brief.dailyLeft} 场。`)}
       <div class="btn-row"><button class="btn big ex-begin">▶ ${t('Begin the station', '开始考站')}</button></div>
     </div>`;
   const beginBtns = [...el.querySelectorAll('.ex-begin')];
@@ -484,7 +488,27 @@ function drawBrief(el) {
     if (handsFree()) convListen(el);
   });
 }
-const elapsed = () => Date.now() - run.startedAt;
+// The scenario clock. Face to face, the examiner answers the moment the candidate stops talking. Here an utterance is only sent
+// after 2-3 s of silence, the examiner then needs a few seconds to think, and its voice has to be fetched. A person who talks
+// to it the way people talk (about 170 short utterances a station) loses nine or ten minutes to that - and used to be marked
+// down for it (15 minutes to package a priority patient, the time between sets of vital signs, the 40 minutes).
+// So the clock stands still from the moment the candidate stopped speaking until the answer has arrived, and while a voice
+// line is on its way. The held time is kept with the run (run.heldMs).
+let holdAt = 0, holdN = 0, holdFloor = 0;
+const elapsed = () => (holdAt || Date.now()) - run.startedAt - (run.heldMs || 0);
+function holdStart(since) {   // -> a token for holdEnd. since: when the candidate stopped speaking (voice), if known
+  if (!run || run.phase !== 'live') return null;
+  if (!holdN++) holdAt = Math.min(Date.now(), Math.max(since || Date.now(), holdFloor, run.startedAt));
+  return { open: true };
+}
+function holdEnd(tok) {
+  if (!tok || !tok.open) return;
+  tok.open = false;
+  if (!holdN || --holdN) return;
+  const now = Date.now();
+  if (run && holdAt) run.heldMs = (run.heldMs || 0) + (now - holdAt);
+  holdAt = 0; holdFloor = now;
+}
 let tick = null, busy = false;
 function drawLive(el) {
   const sc = run.brief.scenario;
@@ -581,6 +605,7 @@ function renderChat(el) {
   box.scrollTop = box.scrollHeight;
 }
 async function candidateSays(el, text, meta) {
+  const held = holdStart(meta && meta.endAt);   // the clock stops where she stopped speaking, until the examiner has answered
   const tms = Math.min(elapsed(), EXAM_MS);
   const me = { t: tms, role: 'candidate', text };
   if (meta) {   // session record only — the server reads role / text / t and ignores the rest
@@ -592,7 +617,7 @@ async function candidateSays(el, text, meta) {
   busy = true; renderChat(el); hush(); convStatus(el);   // the microphone stays open: the candidate can go on talking
   const spoken = [];
   try {
-    const r = await api('/api/examiner/turn', { scenarioId: run.id, track: run.track, elapsedMs: tms, text, log: run.log.slice(0, -1), events: run.events, fired: run.fired, alts: (meta && meta.alts) || [] });
+    const r = await api('/api/examiner/turn', { scenarioId: run.id, track: run.track, elapsedMs: tms, text, log: run.log.slice(0, -1), events: run.events, fired: run.fired, alts: (meta && meta.alts) || [] }).finally(() => holdEnd(held));
     for (const s of r.say) { const l = { t: tms, role: s.role, text: s.text }; run.log.push(l); spoken.push(l); }
     for (const l of r.engineLines) { const x = { t: tms, role: 'examiner', text: l }; run.log.push(x); spoken.push(x); }
     if (!spoken.length) me.silent = true;
@@ -606,6 +631,7 @@ async function candidateSays(el, text, meta) {
     me.err = e.message;
     run.log.push({ t: tms, role: 'examiner', text: '(connection problem — please repeat that) ' + e.message });
   }
+  holdEnd(held);
   busy = false; persist(); renderChat(el); convStatus(el);
   if (tms >= EXAM_MS || run.phase !== 'live') { if (run.phase === 'live') timeUp(el); return; }
   if (!handsFree()) { await speak(spoken); return; }
@@ -774,7 +800,7 @@ function recText(rec) {
   L.push('BC Medic Prep - AI Examiner - session record');
   L.push(`Station : ${rec.title} (${rec.id})${rec.type ? ' - ' + rec.type : ''}`);
   L.push(`Level   : ${String(rec.track).toUpperCase()}`);
-  L.push(`Started : ${stamp(rec.startedAt)} - call length ${fmt(recLen(rec))}`);
+  L.push(`Started : ${stamp(rec.startedAt)} - call length ${fmt(recLen(rec))}` + (rec.heldMs ? ` on the exam clock (+ ${fmt(rec.heldMs)} waiting for the examiner's answers, not counted)` : ''));
   L.push('Result  : ' + (f ? (f.autofail ? 'FAIL (critical deduction)' : `${f.score}% (${f.pass ? 'PASS' : 'FAIL'})`) + `, ${f.rows.length} deductions` : rec.status === 'abandoned' ? 'abandoned, not graded' : 'not finished, not graded'));
   L.push(`Input   : voice ${rec.voice ? 'on' : 'off'}${rec.voice ? ', hands-free ' + (rec.handsFree ? 'on' : 'off') : ''} - site v${rec.app}`);
   L.push(`Browser : ${rec.ua}`);

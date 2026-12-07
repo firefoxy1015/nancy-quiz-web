@@ -41,6 +41,7 @@ PREFERRED_MISS = {   # official string to cite when an expected action was simpl
     'transport': 'Fails to place the patient in the correct category (Priority or Non-Priority – Medical/Trauma) at the end of the initial assessment and treats as such detrimental to patient care and/or',
 }
 REASSESS_WINDOW_MS = 3 * 60000
+MOVE_SEQUENCE_MS = 60000   # in a spoken simulation "lift him to the cot ... load him" takes seconds: one sequence, one reassessment
 
 _rubric = None
 
@@ -172,11 +173,14 @@ def unlock_ok(cond, events, elapsed):
 def current_vitals_set(sheet, events, elapsed, fired=()):
     """The highest unlocked set, with the vitalsPatch of every fired state change applied."""
     ev = with_derived(events)
-    cur = None
-    for v in sheet['vitalsSets']:
+    sets, idx = sheet['vitalsSets'], 0
+    for i, v in enumerate(sets):
         if unlock_ok(v.get('unlock'), ev, elapsed):
-            cur = v
-    cur = dict(cur or sheet['vitalsSets'][0])
+            idx = i
+    cur = dict(sets[idx])
+    for k in ('bgl', 'temp', 'pupils', 'skin', 'gcs', 'spo2'):   # not given again by the sheet = unchanged since it was last given
+        if not cur.get(k):
+            cur[k] = next((prev[k] for prev in reversed(sets[:idx]) if prev.get(k)), cur.get(k))
     for sc in sheet.get('stateChanges', []):
         if sc['id'] in fired and sc.get('vitalsPatch'):
             for k, val in sc['vitalsPatch'].items():
@@ -209,7 +213,19 @@ def _bp_spoken(bp):
     return re.sub(r'\s*/\s*', ' over ', str(bp or '')).strip()
 
 
-def format_vital(vset, name, components):
+def _spo2_now(text, on_oxygen):
+    text = _re.sub(r'(on CPAP)[ ,]+(?:at |of )?[0-9.]+ ?cm ?H2O', r'\1', str(text), flags=_re.I)   # she may be on another setting
+    if on_oxygen is not False:
+        return text
+    parts = [x.strip(' )') for x in _re.split(r'[,;(]|\band\b', text) if x.strip(' )')]
+    room = [x for x in parts if _re.search(r'room air|\bRA\b', x)]
+    if room:
+        return room[0]
+    m = _re.match(r'\s*(\d{2,3} ?%)', text)
+    return m.group(1) if m else text
+
+
+def format_vital(vset, name, components, on_oxygen=None):
     """The examiner's reply for one requested vital, giving only what was asked for
     (manual: candidate reports "pulse 64" -> rate only), phrased the way it is said aloud."""
     comps = set(c.lower() for c in (components or []))
@@ -239,7 +255,9 @@ def format_vital(vset, name, components):
     if name == 'pupils':
         return f"Pupils are {vset['pupils']}."
     if name == 'pulse-oximetry':
-        return f"SpO2 is {vset['spo2']}."
+        # the sheet writes the reading with the setting it expects ("94% on CPAP 7.5 cmH2O"); the candidate may be on another
+        # setting ("but i only set it at 5"), so the reading is given without one
+        return f"SpO2 is {_spo2_now(vset['spo2'], on_oxygen)}."
     if name == 'blood-glucose':   # a value the sheet does not give is a normal one: the meter always reads something
         return f"Blood sugar is {vset.get('bgl') or '5.6 mmol/L'}."
     if name == 'temperature':
@@ -256,7 +274,7 @@ def _norm(s):
     return _re.sub(r'[^a-z0-9]+', ' ', (s or '').lower()).strip()
 
 
-REPORT_RX = _re.compile(r"\b(radio(?! (pulse|pause|polls|pools|post|pose|artery|is|was|us)\b)|patch(ing)?|pre-?alert|notif\w*|this is (unit|medic|ambulance)|hand[- ]?off|handover|hand over|"
+REPORT_RX = _re.compile(r"\b(radio(?! (pulse|pause|polls|pools|post|pose|artery|is|was|us)\b)|patch(ing)?|pre-?alert|notif\w*|this is (unit|medic|ambulance)|hand[- ]?off|handover|(?<!my )(?<!your )(?<!his )(?<!her )(?<!glove )(?<!gloved )(?<!one )(?<!a )hand over(?! (it|the wound|the hole|the seal|the bleed\w*|his|her|your|my|top|that|this)\b)|"
                         r"report to|(give|giving|here is|here's) (my|the|a) report|my (verbal )?report|en route with|receiving (hospital|facility|team|ed)|"
                         r"(call|calling|phone|phoning) (the |to the )?hospital|(arriv\w+|we are|we're|now) at the hospital)\b", _re.I)
 DRUG_SAME_DOSE_MS = 150000   # no BC drug repeats faster than q3 min: mentions closer together are one administration
@@ -288,6 +306,9 @@ def bad_act_names(sheet):
         elif r.get('check') == 'ordered':
             out.add(r.get('then'))
     return out
+
+
+REMEASURE_RX = r"\b(again|recheck\w*|re check\w*|repeat\w*|another|second|third|after (the|that|this|first|second|third|\d))\b"
 
 
 def merge_events(existing, new, candidate_log, now_ms, strict=(), respeak=None):
@@ -329,7 +350,10 @@ def merge_events(existing, new, candidate_log, now_ms, strict=(), respeak=None):
                 continue   # "given ASA 160" in a radio report or hand-off is a report, not a dose
             if any(e['name'] == ev['name'] and abs(e['t'] - t) < DRUG_SAME_DOSE_MS for e in existing + out):
                 continue
-        if ev['name'] in VITAL_ALL and any(e['name'] == ev['name'] and abs(e['t'] - t) < 45000 for e in existing + out):
+        if ev['name'] in VITAL_ALL and any(e['name'] == ev['name'] and abs(e['t'] - t) < 45000 for e in existing + out) \
+                and not (t >= now_ms - 1000 and any(e['name'] == ev['name'] and e['t'] < now_ms - 1000 for e in existing)
+                         and not any(e['name'] == ev['name'] and e['t'] >= now_ms - 1000 for e in out)
+                         and _re.search(REMEASURE_RX, ' ' + _norm(raw_by_t.get(t, '')) + ' ')):
             # the same vital asked again within 45 s is one measurement - but the question still gets its answer
             if respeak is not None and t >= now_ms - 1000 and not any(e['name'] == ev['name'] and e['t'] >= now_ms - 1000 for e in out + respeak):
                 respeak.append(dict(ev, t=t))
@@ -353,7 +377,7 @@ KEYWORD_EVENTS = [   # (event name, regex) — only phrases that are unambiguous
 ]
 
 
-MOVE_PLAN_RX = r"\b(will|i'll|we'll|we will|going to|gonna|plan\w*|prepar\w*|anticipat\w*|expect\w*|consider\w*|should|would|could|might|may|need\w*|ready to|get ready|once|when we|after (we|the|splint\w*)|not|no|don'?t|won'?t|can'?t)\b"
+MOVE_PLAN_RX = r"\b(before (we|i|you|the)|prior to|until|will|i'll|we'll|we will|going to|gonna|plan\w*|prepar\w*|anticipat\w*|expect\w*|consider\w*|should|would|could|might|may|need\w*|ready to|get ready|once|when we|after (we|the|splint\w*)|not|no|don'?t|won'?t|can'?t)\b"
 TRANSPORT_COND_RX = r"\b(if|would|we'd|could|unless|in case|upgrade\w*|downgrade\w*|may|might|otherwise|not)\b"
 
 
@@ -394,8 +418,8 @@ def reads_back(name, text):
     return False
 
 
-VITALS_CONTEXT = r'\b(what s|what is|whats|vital signs?|vitals|baseline|repeat\w*|recheck\w*|re check\w*|taking|checking|measuring|getting|obtaining|by auscultation|second set|set of)\b'
-VITALS_BLOCK = r"\b(do you|have you|does (he|she)|are you|any|then|sequence|protocol|order|steps?|will|i'll|we'll|going to|plan\w*|once|after (we|the)|later|before (we|the)|if|history|high blood pressure|low blood pressure|hypertension|medication\w*|meds|takes|normal for (him|her)|usually|last (bp|set)|was|were)\b"
+VITALS_CONTEXT = r'\b(reassess\w*|re assess\w*|again|what s|what is|whats|vital signs?|vitals|baseline|repeat\w*|recheck\w*|re check\w*|taking|checking|measuring|getting|obtaining|by auscultation|second set|set of)\b'
+VITALS_BLOCK = r"\b(after every|every \d+|each \d+|target\w*|goal|max\w*|do you|have you|does (he|she)|are you|any|then|sequence|protocol|order|steps?|will|i'll|we'll|going to|plan\w*|once|after (we|the)|later|before (we|the)|if|history|high blood pressure|low blood pressure|hypertension|medication\w*|meds|takes|normal for (him|her)|usually|last (bp|set)|was|were)\b"
 
 
 # "baseline vitals are complete", "vitals done, now the nitro": the candidate is saying the set is finished, not asking for one
@@ -414,14 +438,37 @@ def vitals_events(text, t, already_now):
             continue
         n = ' ' + _norm(sent) + ' '
         full = _re.search(r'\b(vital signs?|vitals|second set|set of)\b', n) and not any(_re.search(rx, n) for _, rx, _ in VITALS_WORDS[:3])
-        for name, rx, comps in VITALS_WORDS:
+        for name, rx, comps in VITALS_WORDS + VITALS_EXTRA:   # the extra ones (GCS, pupils, temperature, glucose) only when named outright
             if name in have or states_value(name, sent) or reads_back(name, sent):
                 continue
-            if _re.search(rx, n) or (full and name != 'pulse-oximetry'):
+            if _re.search(rx, n) or (full and name in VITAL_ITEMS):
                 c = [x for x in comps if _re.search(r'\b' + x, n)] or comps[:1]
                 out.append({'t': t, 'name': name, 'eids': [], 'quote': sent[:120], 'components': c})
                 have.add(name)
     return out
+
+
+MOVE_NOW_RX = r"\b(now|on 3|on three|1 2 3|one two three|is on the|is in the|loaded|lifted)\b"
+MOVE_SOON_RX = r"\b(ready|fast|quick\w*|soon|asap|as soon as|right away|have to|must|we get (him|her))\b"
+MOVE_COND_RX = r"\b(need\w*|have to|must|should|want\w*|before (we|i|you|the)|once|when we|after (we|the)|until|if|not|no|don'?t|won'?t|can'?t)\b"
+# at the hospital: getting the patient out of the ambulance or onto their bed is the hand-over, not a move of the call
+MOVE_ARRIVAL_RX = r"\b(unload\w*|e ?r (bed|stretcher)|hospital (bed|stretcher)|their (bed|stretcher)|to the (hospital |emergency |e ?r )?bed|trauma (bay|room|bed))\b"
+MOVE_WORDS = r"\b(load\w*|lift\w*|stretcher|cot|ambulance|roll\w*|board|scoop|carry\w*|carri\w*|stair chair|transfer\w*|slide|sliding)\b"
+
+
+MOVE_FETCH_RX = (r"\b(bring|get|grab|fetch|set up|position|park)\b[^.?!]{0,40}\b(stair ?chair|cot|stretcher|board|scoop|clamshell|ambulance|unit)\b"
+                 r"|\bso (that )?(we|i) can\b")
+
+
+def move_is_plan(sentence):
+    """Is this sentence about a move still to come? "now" (or the count, or "he is on the cot") makes it the move itself,
+    unless it hangs on a condition; without it, the plan words and the hurry words ("ready", "fast", "soon") make it a plan."""
+    low = (sentence or '').lower()
+    if _re.search(MOVE_FETCH_RX, low) and not _re.search(r"\b(1 2 3|one two three|on 3|on three|is on the|is in the|loaded|lifted)\b", low):
+        return True   # sending for the stair chair or the cot ("... so we can carry him down") - with or without "now"
+    if _re.search(MOVE_NOW_RX, low):
+        return bool(_re.search(MOVE_COND_RX, low))
+    return bool(_re.search(MOVE_PLAN_RX, low) or _re.search(MOVE_SOON_RX, low))
 
 
 def keyword_events(text, sheet, t, already):
@@ -443,8 +490,8 @@ def keyword_events(text, sheet, t, already):
         if name in items() and name != 'ongoing-abc-i' and not any(e['itemId'] == name for e in sheet.get('expected', [])):
             continue   # (ABC-I after moves is checked on every sheet)
         if name.startswith('move:') or name.startswith('transport:'):   # plans / conditionals are not acts: judge each sentence
-            block = MOVE_PLAN_RX if name.startswith('move:') else TRANSPORT_COND_RX
-            if any(_re.search(rx, ' ' + _norm(s) + ' ') and not _re.search(block, s.lower())
+            plan = move_is_plan if name.startswith('move:') else (lambda x: bool(_re.search(TRANSPORT_COND_RX, x.lower())))
+            if any(_re.search(rx, ' ' + _norm(s) + ' ') and not plan(s)
                    for s in _re.split(r'(?<=[.;!?])\s+', text or '')):
                 out.append({'t': t, 'name': name, 'eids': [], 'quote': text[:120], 'components': ['keyword']})
             continue
@@ -475,6 +522,8 @@ PRIMARY_RX = {   # initial-assessment items in the words every candidate uses (c
     'delicate-spine': r'\b(c spine|manual (c spine|stabili[sz]\w*|inline)|in ?line stabili[sz]\w*|hold\w* (his|her|the) head|spinal precautions|spinal motion restriction|smr)\b',
     'skin-primary': r'\bskin\b',
 }
+GENERAL_HEALTH_RX = (r"\b((general|overall) health|health (problem|issue|condition|concern)s?|recent\w* (been )?(ill|sick|unwell)\w*|recent illness\w*|"
+                     r"been (ill|sick|unwell)|(feeling|felt) (lately|recently|these days)|how (is|s|has) (your|her|his) health)\b")
 TRIGGER_SKIP = set(VITAL_ALL) | set(PRESENCE_EXEMPT)   # vitals are measured (and spoken) only through the model + engine
 
 
@@ -501,6 +550,9 @@ def trigger_events(text, sheet, track, t, already):
             continue
         if any(len(_norm(p)) >= 3 and _re.search(_phrase_rx(p), low) for p in e.get('triggers') or []):
             out.append({'t': t, 'name': e['itemId'], 'eids': [e['eid']], 'quote': (text or '')[:120], 'components': ['trigger']})
+    if any(e['itemId'] == 'fe-general-health' for e in exp) and _re.search(GENERAL_HEALTH_RX, low) \
+            and not any(x['name'] == 'fe-general-health' for x in already + out):
+        out.append({'t': t, 'name': 'fe-general-health', 'eids': [], 'quote': (text or '')[:120], 'components': ['keyword']})
     if primary_open:
         names = {e['name'] for e in already} | {o['name'] for o in out}
         exp_ids = {e['itemId'] for e in exp}
@@ -733,6 +785,8 @@ def pain_management(sheet, track, events, form):
     ace = first_time(events, 'drug:acetaminophen')
     ibu = first_time(events, 'drug:ibuprofen')
     realign = first_time(events, pm.get('realignmentEvent', 'skill-fracture-mgmt'))
+    if pm.get('lateIsDetrimental') is False:
+        realign = None
     name = 'Pain Management (Appendix A)'
     lic = {d['key']: d.get('licence', 'both') for d in sheet.get('drugs', [])}
     ind = pm.get('oralsIndicated', ['acetaminophen', 'ibuprofen'] if pm.get('indicatedForPcp', True) else [])
@@ -862,14 +916,24 @@ def score(sheet, track, events, end_ms, closing=None, quality=None):
         form.add('transport', 25, s, {'t': t_pack or end_ms, 'quote': 'not packaged within %d min' % limit if t_pack else 'never packaged'})
 
     # 4. ongoing ABC-I after each major move
-    moves = [e for e in ev if e['name'].startswith('move:')]
+    handed = first_time(ev, 'hand-off-report')   # a move at the hand-over (onto the hospital's bed) is not followed by a reassessment
+    moves = [e for e in ev if e['name'].startswith('move:') and (handed is None or e['t'] < handed - 60000)
+             and not _re.search(MOVE_ARRIVAL_RX, (e.get('quote') or '').lower())]
     reassess = times(ev, 'ongoing-abc-i')
     if moves:
+        groups = []
         for m in moves:
-            if end_ms - m['t'] < 60000:
+            gap = m['t'] - groups[-1][-1]['t'] if groups else None
+            if groups and (gap <= MOVE_SEQUENCE_MS or (groups[-1][-1]['name'] == m['name'] and gap <= REASSESS_WINDOW_MS)):
+                groups[-1].append(m)
+            else:
+                groups.append([m])
+        for g in groups:
+            first, last = g[0], g[-1]
+            if end_ms - last['t'] < 60000:
                 continue   # scenario ended right after the move; no chance to reassess
-            if not any(m['t'] <= r <= m['t'] + REASSESS_WINDOW_MS for r in reassess):
-                form.add('ongoing-abc-i', 15, 'Does not reassess A.B.C. I\'s after each major "move"', {'t': m['t'], 'quote': m.get('quote', m['name'])})
+            if not any(first['t'] <= r <= last['t'] + REASSESS_WINDOW_MS for r in reassess):
+                form.add('ongoing-abc-i', 15, 'Does not reassess A.B.C. I\'s after each major "move"', {'t': last['t'], 'quote': last.get('quote', last['name'])})
                 break
     elif not reassess:
         form.add('ongoing-abc-i', 15, 'Does not reassess primary interventions at any time', {'t': end_ms})
@@ -1066,7 +1130,7 @@ def read_as_report(entry):
     return next((g for g in got if g in ('notification', 'hand-off-report')), False)
 
 
-HANDOFF_RX = _re.compile(r"\b(hand[- ]?off|handover|hand over|at the hospital|report to the (nurse|doctor|triage|receiving)|my (verbal )?report)\b", _re.I)
+HANDOFF_RX = _re.compile(r"\b(hand[- ]?off|handover|(?<!my )(?<!your )(?<!his )(?<!her )(?<!glove )(?<!gloved )(?<!one )(?<!a )hand over(?! (it|the wound|the hole|the seal|the bleed\w*|his|her|your|my|top|that|this)\b)|at the hospital|report to the (nurse|doctor|triage|receiving)|my (verbal )?report)\b", _re.I)
 
 
 def report_chain(cand_lines):
@@ -1196,6 +1260,7 @@ NOT_GIVING = r"\?\s*$|\b(any allerg\w*|allergic|do you|did you|have you|are you|
 # the drug was given, and only when no OTHER drug of the station is named in the same sentence.
 _FLUID = [r'bolus', r'fluids?', r'ringers?', r'crystalloid', r'\d{3,4} ?(ml|millilit\w*|cc)']
 WEAK_ALIASES = {'normal-saline': _FLUID, 'iv-fluid-bolus': _FLUID, 'fluid-bolus': _FLUID,
+                'cpap': [r'[0-9.]+ ?(cm|centimet\w*)( of)?( water| h2o)?'],
                 'nitroglycerin': [r'sprays?( under| sublingual)', r'under (the|his|her|your) tongue'],
                 'salbutamol': [r'inhaler', r'puffs?'], 'epinephrine': [r'auto ?injector'], 'asa': [r'chewable\w*'],
                 'entonox': [r'gas'], 'd10w': [r'd ?10', r'd ten'], 'oral-glucose': [r'glucose gel', r'sugar gel', r'gel']}
@@ -1209,6 +1274,27 @@ def names_drug(low, drug, sheet=None, weak=False):
     if weak and any(_re.search(r'\b' + rx + r'\b', low) for rx in WEAK_ALIASES.get(drug['key'], [])):
         return not any(names_drug(low, o) for o in (sheet or {}).get('drugs', []) if o['key'] != drug['key'])
     return False
+
+
+CONTEXT_PLAN = r"\b(will|i'll|we'll|going to|gonna|plan\w*|if|should|would|could|might|may|can i|ready to|prepar\w*|before|after|until|max\w*|not|no|don'?t|peep|bvm)\b"
+
+
+def context_drug_events(readings, sheet, t, prior, have):
+    """Engine-side credit for a dose that does not name its drug ("i start at 5 centimetres of water", "i run the second
+    500 mL now") when the candidate named that drug in the two minutes before. prior: [{'t', 'readings'}] earlier lines."""
+    lines = [asr_fix(r).lower() for r in readings if r]
+    if not lines or any(REPORT_RX.search(l) or _re.search(NOT_GIVING, l) or _re.search(CONTEXT_PLAN, l) for l in lines):
+        return []
+    out = []
+    for d in sheet.get('drugs', []):
+        name = 'drug:' + d['key']
+        if name in have or any(names_drug(l, d) for l in lines):
+            continue   # named outright: the ordinary detectors and the model deal with it
+        if not any(names_drug(l, d, sheet, weak=True) and (_re.search(GIVE_EVIDENCE, l) or _re.search(r'\d', l)) for l in lines):
+            continue
+        if any(names_drug(asr_fix(r).lower(), d) for c in prior if 0 < t - c['t'] <= 120000 for r in c['readings']):
+            out.append({'t': t, 'name': name, 'eids': [], 'quote': readings[0][:120], 'components': ['context']})
+    return out
 
 
 # "we give the epi here, then we load": the plan, told to the partner - the dose comes later, in its own words
@@ -1247,6 +1333,10 @@ def drug_evidence(readings, drug, trusted=False, sheet=None):
     return False
 
 
+DISTAL_RX = r"\b(distal|pedal|dorsalis|c ?s ?m|p ?m ?s|sensation|below the (injury|fracture|splint|wound|tourniquet)|(injured|affected|broken|hurt) (hand|arm|leg|foot|wrist|ankle|side)|foot|feet|toes?|fingers?)\b"
+RATE_RX = r"\b(rate|vitals?|vital signs?|how fast|per minute|beats)\b"
+
+
 def guard_model_events(events, readings, sheet):
     """Drop model-reported events the candidate's own words do not support:
     - a drug is credited only when the line gives it (not for a contraindication question or a checklist read aloud);
@@ -1268,6 +1358,15 @@ def guard_model_events(events, readings, sheet):
             continue
         elif n in VITAL_ALL and (states_value(n, line) or all(reads_back(n, r) for r in readings)):
             continue
+        elif n.startswith('move:'):
+            sents = [x for r in readings for x in _re.split(r'(?<=[.;!?])\s+', r or '') if x.strip()]
+            about = [x for x in sents if _re.search(MOVE_WORDS, x.lower())] or sents
+            if any(_re.search(MOVE_ARRIVAL_RX, x.lower()) for x in sents):
+                continue
+            if about and all(move_is_plan(x) for x in about):
+                continue   # told to the partner as what comes next; the move itself is recorded when it happens (or by the audit)
+        elif n == 'pulse' and _re.search(DISTAL_RX, _norm(line)) and not _re.search(RATE_RX, _norm(line)):
+            continue   # the examiner answers it as a finding (present / absent, sensation, movement)
         out.append(e)
     return out
 
@@ -1313,14 +1412,14 @@ AUDIT_NEEDS = {
     'pe-back': r'\b(back|spine|spinal|posterior|log ?roll\w*|behind|sacr\w*|flanks?|buttocks?)\b',
     'pe-lower-extremities': r'\b(legs?|feet|foot|ankles?|pedal|calf|calves|knees?|thighs?|toes?|lower (extremit\w*|limbs?)|femur)\b',
     'pe-upper-extremities': r'\b(arms?|hands?|wrists?|elbows?|shoulders?|fingers?|grips?|squeeze|radial\w*|upper (extremit\w*|limbs?))\b',
-    'fe-general-health': r'\b(health\w*|ill\w*|sick\w*|fever\w*|weight|appetite|tired|fatigue\w*|feel\w*|felt|recent\w*|lately|unwell|well)\b',
+    'fe-general-health': r'\b(sleep\w*|slept|alcohol|drink\w*|meals?|eat\w*|ate|stress\w*|health\w*|ill\w*|sick\w*|fever\w*|weight|appetite|tired|fatigue\w*|feel\w*|felt|recent\w*|lately|unwell|well)\b',
     'fe-cns': r'\b(dizz\w*|faint\w*|headache\w*|pass\w* out|syncop\w*|seizure\w*|numb\w*|tingl\w*|weak\w*|vision|confus\w*|nervous|neuro\w*|memory|balance|conscious\w*|black ?out\w*|thinking)\b',
     'fe-respiratory': r'\b(breath\w*|cough\w*|lungs?|respirat\w*|wheez\w*|sputum|phlegm|asthma|copd|sob|pillows?|lying flat|lie flat|inhaler|puffer)\b',
     'fe-cardiovascular': r'\b(heart|cardi\w*|palpitation\w*|racing|chest pain|ankles?|swell\w*|swollen|edema|circulation|blood pressure|pillows?|pacemaker|angina|blood thinner\w*)\b',
     'fe-gi-gu': r'\b(nause\w*|vomit\w*|belly|abdom\w*|stomach|bowel\w*|urin\w*|pee\w*|diarrh\w*|indigestion|heartburn|constipat\w*|stool\w*|poop\w*|bladder|kidney\w*|g ?i|g ?u|toilet|washroom|period\w*|pregnan\w*|cramp\w*)\b',
     'fe-integumentary': r'\b(skin|rash\w*|wounds?|sores?|itch\w*|hives|bruis\w*|lesions?|cuts?|integument\w*)\b',
     'fe-musculoskeletal': r'\b(musc\w*|joints?|bones?|injur\w*|ache\w*|tender\w*|press\w*|stiff\w*|arthrit\w*|sprain\w*|fracture\w*|skeletal|pain in)\b',
-    'fe-endocrine': r'\b(diabet\w*|thyroid|sugar|endocrine|insulin|hormone\w*)\b',
+    'fe-endocrine': r'\b(diabet\w*|thyroid|endocrine|insulin|hormone\w*|sugar (problem|disease|trouble)s?|(high|low) (blood )?sugar)\b',   # not "check the blood sugar"
     'fe-eent': r'\b(eyes?|ears?|nose|throat|vision|hearing|swallow\w*|sinus\w*|e ?e ?n ?t)\b',
 }
 
@@ -1399,7 +1498,7 @@ def apply_audit(sheet, track, events, audit, cand, report_ts=()):
         live = [e for e in events if e['name'].startswith('drug:')]
         for e in live:   # a dose recorded during the call stays when the candidate's own line plainly gives it
             line = next((c for c in cand if c['t'] == e['t']), None)
-            if line and line['t'] not in report_ts and drug_evidence(line['readings'], drugs.get(e['name'][5:], {'key': e['name'][5:]})) \
+            if line and line['t'] not in report_ts and drug_evidence(line['readings'], drugs.get(e['name'][5:], {'key': e['name'][5:]}), trusted=True, sheet=sheet) \
                     and not any(g['name'] == e['name'] and abs(g['t'] - e['t']) < DRUG_SAME_DOSE_MS for g in given):
                 given.append(e)
         for e in live:
@@ -1436,6 +1535,8 @@ def apply_audit(sheet, track, events, audit, cand, report_ts=()):
         if k not in moves or any(e['name'] == 'move:' + k for e in events):
             continue
         line = _find_line(m.get('quote', ''), tms(m.get('t')), cand)
+        if line and (line['t'] in report_ts or any(_re.search(MOVE_ARRIVAL_RX, asr_fix(r).lower()) for r in line['readings'])):
+            continue   # onto the hospital's bed, or a line of the hand-over: not a move of the call
         if line:
             events.append({'t': line['t'], 'name': 'move:' + k, 'eids': [], 'quote': (m.get('quote') or '')[:200], 'components': ['audit']})
             notes.append({'kind': 'credited', 't': line['t'], 'what': 'major move: ' + k.replace('-', ' '), 'quote': (m.get('quote') or '')[:200]})
@@ -1452,13 +1553,21 @@ def apply_audit(sheet, track, events, audit, cand, report_ts=()):
 NUMBER_WORDS = r'\b(zero|oh|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|hundred|half|point|double|first|second|third)\b'
 
 
+def _vitals_named(text):
+    n = ' ' + _norm(asr_fix(text or '')) + ' '
+    return {nm for nm, rx, _ in VITALS_WORDS + VITALS_EXTRA if _re.search(rx, n)}
+
+
 def own_words(raw, heard):
     """The model's reading of ONE line must stay that line. When it comes back clearly longer than what was said (earlier
     lines repeated in front of it), keep only the last sentences - the fewest that cover the line itself."""
     if not heard:
         return ''
-    if _re.search(r'\d', heard) and not _re.search(r'\d', raw) and not _re.search(NUMBER_WORDS, _norm(raw)):
+    figures = _re.sub(r'(?i)\b(spo2|o2|co2|n2o|h2o|d10w?|d5w|t3|t4|c[1-7]|l[1-5])\b', ' ', heard)   # names with a digit in them are not values
+    if _re.search(r'\d', figures) and not _re.search(r'\d', raw) and not _re.search(NUMBER_WORDS, _norm(raw)):
         return ''   # a value the candidate never said: the reading is not theirs
+    if _vitals_named(raw) - _vitals_named(heard):
+        return ''   # the vital they named is gone from the reading ("blood pressure" -> "blood sugar"): a rewrite, not a repair
     n_raw = len(_norm(raw).split())
     if len(_norm(heard).split()) <= n_raw + max(3, n_raw * 0.3):
         return heard

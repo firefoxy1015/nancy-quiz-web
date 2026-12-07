@@ -179,13 +179,29 @@ VITAL_WORDS = {'blood-pressure': ['bp', 'blood pressure', 'systolic'],
                'skin-vitals': ['skin', 'pale', 'cool', 'diaphoretic', 'sweaty', 'clammy', 'flushed', 'cyanotic']}   # incl. the words of a vital's components
 
 
-def _strip_vital_lines(say, vital_events):
-    """The engine speaks vitals. Drop the model's own examiner lines about a vital the engine is answering this turn
-    (a leaked number, or the same finding said twice)."""
+VALUE_LINE = re.compile(r'\b\d+(\.\d+)?\s*(mmol|millimol\w*|percent|%|over \d+|beats|breaths|degrees|celsius|per minute|a minute)|\b\d{2,3}\b', re.I)
+VITAL_STOP = {'pulse', 'resps', 'skin', 'pupils', 'blood', 'sugar', 'temp', 'spo2', 'with', 'that', 'this', 'equal', 'room', 'still', 'both'}
+
+
+def _strip_vital_lines(say, vital_events, engine_lines=()):
+    """The engine speaks vitals. Drop the model's own examiner lines that would say the same thing twice: a line with a
+    value in it (the engine is the only source of values), or a line about that vital that shares its words with the
+    engine's line. A line about something ELSE in the same assessment (skin turgor, capillary refill) stays."""
     if not vital_events:
         return say
-    words = [w for v in vital_events for w in VITAL_WORDS.get(v['name'], [])]
-    return [s for s in say if not (s['role'] == 'examiner' and any(w in s['text'].lower() for w in words))]
+    names = [w for v in vital_events for w in VITAL_WORDS.get(v['name'], [])]
+    said = set(w for l in engine_lines for w in re.findall(r'[a-z]{4,}', l.lower())) - VITAL_STOP
+
+    def twice(s):
+        low = s['text'].lower()
+        if s['role'] != 'examiner':
+            return False
+        if VALUE_LINE.search(low) and len(low.split()) <= 10:   # a short line with a figure in it is a value being given
+            return True
+        if not any(w in low for w in names):
+            return False
+        return not engine_lines or bool(said & set(re.findall(r'[a-z]{4,}', low)))
+    return [s for s in say if not twice(s)]
 
 
 FILLER = re.compile(r"^\s*(ok(ay)?|alright|all right|noted|understood|acknowledged|sure|go ahead|proceed|continue|carry on)"
@@ -221,6 +237,28 @@ def _dose_leak(line, sheet, readings, question):
 def _mistake_keys(sheet):
     """Special events that are mistakes (they cost points, and many of them make the patient deteriorate)."""
     return {sp['key'] for sp in sheet.get('specialEvents', [])} & engine.bad_act_names(sheet)
+
+
+VITAL_FIGURE = re.compile(r"\b(resp\w*( rate)?|breathing( rate)?|rate|pulse|heart rate|spo2|sats?|saturation|bp|blood pressure|gcs|temp\w*|glucose|sugar)\b[^,.;]{0,30}?\b\d{1,3}(\.\d)?\b"
+                          r"|\b\d{2,3} over \d{2,3}\b|\b\d{2,3} ?(%|percent)", re.I)
+
+
+def _no_invented_figures(line, known):
+    """The examiner model may quote a figure the sheet gives or one that was already said; a vital-sign figure from
+    nowhere ("respiratory rate 24, SpO2 94%" in a reassessment) is taken out - the engine is the only source of those."""
+    if line.get('role') != 'examiner' or not VITAL_FIGURE.search(line['text']):
+        return line
+    keep = []
+    for clause in re.split(r'(?<=[.;])\s+|,\s+', line['text']):
+        figs = re.findall(r'\d+(?:\.\d+)?', clause)
+        if VITAL_FIGURE.search(clause) and any(f not in known for f in figs):
+            continue
+        keep.append(clause)
+    text = ', '.join(keep).strip()
+    text = re.sub(r',\s*(?=[A-Z])', '. ', text)   # clauses that were sentences stay sentences
+    if not text:
+        return None
+    return dict(line, text=text if text[-1] in '.!?' else text + '.')
 
 
 def _filler(line):
@@ -313,6 +351,10 @@ def turn(req: TurnReq):
             note.append('the candidate is giving (or has just been giving) a radio report / hand-off: if this line is part of that report, '
                         'record it as notification or hand-off-report and NOTHING else - no vitals, no drugs; if they have gone back to the '
                         'patient, record the line normally')
+        g = vset.get('gcs') or {}
+        if isinstance(g, dict) and g.get('v') in (1, 2, 3, 4):   # so that the patient who is played matches the GCS the engine will state
+            note.append('patient right now: ' + {1: 'makes no sound at all', 2: 'only moans, no words', 3: 'only odd words that do not fit the question - cannot answer; a bystander answers',
+                                                 4: 'answers, but confused and slow'}[g['v']] + ' (do not say a score)')
         rec = _recorded_note(req.events)
         if rec:
             note.append('recorded so far: ' + rec)
@@ -344,17 +386,30 @@ def turn(req: TurnReq):
     else:
         own = list(quick)
         own += [e for e in engine.detect(readings, sheet, track, t, req.events) if e['name'] not in {q['name'] for q in quick}]
+        own += engine.context_drug_events(readings, sheet, t, prior, {e['name'] for e in raw_events + own})
     raw_events += own
     if any(e['name'] == 'rapid-body-survey' for e in raw_events):   # the survey names the regions, it does not examine them: no pe-* from it,
         raw_events = [e for e in raw_events if not e['name'].startswith('pe-')]   # whoever reported it (the model or the sheet's trigger words)
     cand_lines = [{'t': c['t'], 'text': r} for c in prior for r in c['readings']] + [{'t': t, 'text': r} for r in readings + [req.text]]
     respeak = []
     events, vital_events = engine.merge_events(req.events, raw_events, cand_lines, t, strict=engine.bad_act_names(sheet), respeak=respeak)
-    asked = vital_events + respeak   # a vital asked again within the same minute is one measurement, but the question is still answered
     question = _is_question(req.text, heard)
+    # a vital asked again within the same minute is one measurement, but the question is still answered - when it IS a question:
+    # "ok pupils equal and reactive" is the candidate noting the answer, not asking again
+    if not (quick or question or re.search(engine.READ_BACK_ASK, ' ' + engine._norm(' '.join(readings)) + ' ')):
+        respeak = []
+    asked = vital_events + respeak
+    # the engine speaks the vitals, only what was measured, from the unlocked set (re-evaluated with the new events)
+    vset_now = engine.current_vitals_set(sheet, req.events + events, t, fired)
+    on_o2 = any(e['name'] in ('oxygen', 'state:oxygen-applied', 'skill-breathing-mgmt', 'drug:cpap') for e in req.events + events)
+    spoken = {id(v): engine.format_vital(vset_now, v['name'], v.get('components'), on_oxygen=on_o2) for v in asked}
+
+    # figures the examiner model may repeat: the sheet's own, anything already said in the call, and the candidate's words now
+    known = set(re.findall(r'\d+(?:\.\d+)?', json.dumps(prompts.sheet_for_prompt(sheet, track, vset, fired)) + ' '
+                           + ' '.join(e.get('text', '') for e in req.log) + ' ' + ' '.join(readings) + ' ' + req.text))
 
     def clean(lines):
-        say = _strip_vital_lines([s for s in (lines or []) if s.get('text') and not _filler(s)], asked)
+        say = _strip_vital_lines([s for s in (lines or []) if s.get('text') and not _filler(s)], asked, [x for x in spoken.values() if x])
         if not due:   # the examiner never tells the candidate a treatment dose: that is the candidate's knowledge to show
             say = [s for s in say if not _dose_leak(s, sheet, readings, question)]
         if t < engine.EXAM_MS:   # only the clock ends the scenario (the browser announces it at 40:00); the model has been seen to say it early
@@ -363,6 +418,8 @@ def turn(req: TurnReq):
             say = [s for s in say if not (s['role'] == 'examiner' and CLARIFY.search(s['text']))]
         if question:   # a question is never answered with "what are you looking for?"
             say = [s for s in say if not (s['role'] == 'examiner' and re.search(r'what (are|exactly are) you (assessing|checking|looking)', s['text'], re.I))]
+        if not due:
+            say = [x for x in (_no_invented_figures(s, known) for s in say) if x]
         return say
     say = clean(inp.get('say'))
     flags = [f for f in inp.get('flags', []) if f]
@@ -393,10 +450,10 @@ def turn(req: TurnReq):
             say = clean(again.get('say'))
             if say:
                 flags.append('answered-on-retry')
-    # engine speaks the vitals, only what was measured, from the unlocked set (re-evaluated with the new events)
-    vset_now = engine.current_vitals_set(sheet, req.events + events, t, fired)
     for v in asked:
-        line = engine.format_vital(vset_now, v['name'], v.get('components'))
+        line = spoken[id(v)]
+        if v in respeak and any(s['role'] == 'examiner' and any(w in s['text'].lower() for w in VITAL_WORDS.get(v['name'], [])) for s in say):
+            continue   # asked again about a detail of it (skin turgor, capillary refill): the examiner's own answer stands, not the same line twice
         if line and line not in engine_lines:
             engine_lines.append(line)
     if not say and not engine_lines and not events and any(f.startswith('model-') for f in inp.get('flags', [])):
@@ -459,7 +516,56 @@ def finish(req: FinishReq):
     cand = _candidate_spellings(req.log)
     events, notes = engine.apply_audit(sheet, track, req.events, audit if audit_status == 'ok' else None, cand,
                                        report_ts=set(engine.report_chain(_report_lines(cand))))
+    # (an omission - "not primed", "without a check" - is the audit's own job and cannot be shown from one line: only acts are re-read)
+    found = [e for e in events if e['name'] in _mistake_keys(sheet) and 'audit' in (e.get('components') or []) and not engine.OMISSION_KEY_RX.search(e['name'])]
+    if found:
+        doses = [f"{(d.get('namesEn') or [d['key']])[0]}: {d.get('doseEn', '')}" for d in sheet.get('drugs', []) if d.get('licence', 'both') in ('both', track)]
+
+        def holds(e):
+            desc = next((sp.get('descriptionEn', '') for sp in sheet.get('specialEvents', []) if sp['key'] == e['name']), '')
+            try:
+                v, _, st = llm.tool_call(prompts.PICK_SYSTEM, [{'role': 'user', 'content': prompts.build_pick_user(
+                    'a mistake', {'errorEn': e['name'].replace('-', ' ') + ' - ' + desc, 'weight': 'see the sheet', 'quote': e.get('quote', '')},
+                    transcript[-60000:], doses)}], prompts.pick_tool(), model=llm.FINISH_MODEL, max_tokens=500)
+                return st == 'ok' and bool(v) and bool(v.get('happened')) and len((v.get('error') or '').strip()) >= 12
+            except Exception:
+                return False
+        with concurrent.futures.ThreadPoolExecutor(max_workers=3) as pool:
+            real = list(pool.map(holds, found))
+        for e, k in zip(found, real):
+            if not k:
+                events = [x for x in events if x is not e]
+                notes.append({'kind': 'removed', 't': e['t'], 'what': '"' + e['name'].replace('-', ' ') + '" was found by the first review, but it did not hold on a second reading',
+                              'quote': (e.get('quote') or '')[:200]})
     closing, quality = engine.finalize_closing(inp if status == 'ok' else None, sheet, req.log, pcr_submitted)
+    # the PCR: a field is missing only when it is empty, and a "does not match" needs both sides quoted, word for word
+    pc = closing.get('pcr') or {}
+    pc['missingFields'] = [k for k in (pc.get('missingFields') or []) if not str((req.pcr or {}).get(k) or '').strip()]
+    claims = [m for m in (pc.get('mismatches') or []) if isinstance(m, str) and len(m) > 12 and not engine.same_figures(m)][:4]
+    if claims:
+        pcr_text, call_text = engine._norm(' '.join(str(v) for v in (req.pcr or {}).values())), engine._norm(transcript)
+        # what the patient has, takes and shows is what the examiner / patient / bystanders said - never the candidate's own report
+        told_text = engine._norm(' . '.join(e.get('text', '') for e in req.log if e.get('role') != 'candidate'))
+
+        def real(claim):
+            try:
+                v, _, st = llm.tool_call(prompts.PCR_SYSTEM, [{'role': 'user', 'content': prompts.build_pcr_user(claim, req.pcr, transcript[-60000:])}],
+                                         prompts.pcr_tool(), model=llm.FINISH_MODEL, max_tokens=400)
+            except Exception:
+                return False
+            if st != 'ok' or not v or not v.get('happened'):
+                return False
+            pq, cq = engine._norm(v.get('pcrQuote', '')), engine._norm(v.get('callQuote', ''))
+            field = claim.split(':', 1)[0].strip().lower()
+            where = call_text if field in ('treatments', 'narrative') else told_text
+            return len(pq) >= 3 and pq in pcr_text and len(cq) >= 3 and cq[:60] in where
+        with concurrent.futures.ThreadPoolExecutor(max_workers=4) as pool:
+            kept = list(pool.map(real, claims))
+        for c, k in zip(claims, kept):
+            if not k:
+                notes.append({'kind': 'removed', 't': end_ms, 'what': 'a PCR "does not match" claim from the first review did not hold: ' + c[:140], 'quote': ''})
+        pc['mismatches'] = [c for c, k in zip(claims, kept) if k]
+    closing['pcr'] = pc
 
     def confirmed(q):   # a judgement call costs points only when a second reader of the whole call agrees
         try:
