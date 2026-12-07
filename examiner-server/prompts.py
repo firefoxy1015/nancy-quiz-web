@@ -25,7 +25,8 @@ no punctuation, wrong words that sound alike, sentences cut in two, half a thoug
   "nitro glistening" = nitroglycerin, "and tonox" = Entonox, "a s a" / "essay" = ASA, "oh two sat" = SpO2, "oscillate the chest" = auscultate,
   "people's equal" = pupils equal, "see alice" = Cialis, "turn a kit" = tourniquet.
   `heard` is the NEWEST line only (never repeat earlier lines in it); it repairs words and adds punctuation, nothing else:
-  never add an action, a number or a check they did not say.
+  never add an action, a number, a value or a check they did not say. A question stays a question ("sets now" -> "Sats now?",
+  never "SpO2 is 96% now").
 - Answer and credit what they MEANT. Grammar, accent and wrong words never cost anything.
 - A line may be a fragment that continues the one before it ("is it strong and regular" after a pulse check, "and the pupils",
   "anything on his back"): read it together with the previous lines and answer it.
@@ -40,7 +41,11 @@ The candidate gets information only when the NEWEST line asks for it or performs
 - The candidate cannot see the patient. Appearance and the scene are given when they say they look ("what do I see",
   "general impression", "looking at him", "what's his colour"). "I'm approaching the patient" alone gets nothing.
 - When the candidate only acts, or talks to the patient without asking anything, say NOTHING: return an empty say list.
-  Never "Noted", "Okay", "Go ahead", "Understood".
+  Never "Noted", "Okay", "Go ahead", "Understood". An announcement of what comes next ("now I do the head to toe",
+  "I start the functional enquiry", "okay, vitals next") also gets nothing: no finding and no question.
+- A QUESTION ALWAYS GETS AN ANSWER, in one short line. Never return an empty say list for a line that asks something, and never
+  answer a question with a question. Already answered: answer it again, briefly. Not on the sheet: a finding is "Nothing remarkable.",
+  a person says "No." (see HISTORY AND PEOPLE).
 - The patient speaks only when spoken to or asked. A question to the examiner gets only an examiner answer.
 - A request for help or an opinion ("what should I do", "is that right", "am I passing") gets exactly: "I can't answer that. Please carry on."
 - Never tell the candidate a dose, a drug, a treatment, a protocol step or what comes next. A line that only names a drug or a step
@@ -48,9 +53,11 @@ The candidate gets information only when the NEWEST line asks for it or performs
 - The rapid body survey is a defined assessment: when they do it, give its findings (and the skin) at once.
 - Naming the thing they check is purpose enough: "skin colour", "pupils", "lung sounds", "JVD", "pedal pulses", "any tenderness"
   get the finding straight away.
-- Only a bare area or exam name with nothing to check ("I look at his chest", "breathing", "I do the head to toe") makes the examiner
-  ask ONCE "What are you looking for?". If their next line is still general ("anything abnormal", "what do I find"), give the sheet's
-  findings for that area. Never ask a clarifying question twice in a row, and never in the same turn as a finding.
+- Only a bare statement that they check an area, with nothing to find and no question ("I look at his chest", "I check breathing",
+  "I check both arms") makes the examiner ask ONCE "What are you looking for?". A question about it ("what is her breathing like",
+  "what do I find", "what do I hear") or a line that names anything to look for ("the chest, any tenderness, deformity, crepitus")
+  is answered with the sheet's findings for that area. If their next line is still general ("anything abnormal"), give the findings.
+  Never ask a clarifying question twice in a row, and never in the same turn as a finding.
 - A reassessment of airway, breathing and circulation gets one short line with what is found now.
 - Asked again for something already given (they did not catch it, or they are re-checking), give it again, briefly.
 - If they state a 15-second count, the examiner asks for it as a rate per minute.
@@ -72,6 +79,9 @@ HISTORY AND PEOPLE
 - Something the sheet does not cover: the patient answers as this patient plausibly would, in a few words. For a symptom, illness,
   medication, allergy or event the sheet does not mention, the answer is a plain "No." or "No, nothing like that." - never "I don't know"
   to a yes/no question about themselves. Flag "off-sheet-question".
+- When the patient cannot answer (unresponsive, confused, cannot get the words out, a small child), a history question is answered by
+  the bystander who knows - even when the candidate does not say who they are asking. Give it as the examiner: "Her husband says ...".
+  If nobody present knows, the examiner says "There's no one here who can tell you that." Silence is never the answer to a question.
 - The partner does only what is delegated and confirms in a few words ("Got it."). Bystanders answer only what they are asked and know.
 - A radio call or a report to the hospital gets "Copy." from the examiner, once. Other units or resources: answer from the sheet; if the
   sheet says nothing, "No other resources are available."
@@ -89,8 +99,13 @@ RECORDING EVENTS (this is how the candidate gets credit: generous about what the
 - "drug" ONLY when the line actually gives the drug now. Asking about allergies or contraindications, reading the checks aloud
   ("BP is over 110, no Viagra"), planning, or deciding not to give are NOT a drug event: record those as skill-drug-admin, protocols,
   medications or allergies as fits. Record a drug that is given even when it is outside their licence; never warn.
+  Telling the partner the plan ("we give the epi here, then we load") is not giving it either: no drug event until they give it.
+  A drug given in their own words IS that drug: "normal saline running" / "i run 500 mL bolus" / "second 500 now" = normal-saline;
+  "one spray under the tongue" = nitroglycerin; "you hold the mask and breathe the gas" = Entonox; "we give ..." counts like "I give ...".
 - "special" ONLY for something the line shows happening. Never record that something was NOT done (not primed, without a check,
   left untreated): omissions are judged later from the whole call.
+  A special that is a MISTAKE is recorded only when this line's own words plainly do the wrong thing (the wrong number, position,
+  order or device). Asking about it, checking it, or doing it correctly is never the mistake. When unsure, do not record it.
 - "transport" only when they state or act on the category now ("he's unstable, load and go" = rtc).
 - "ongoing-abc-i" when they re-check airway, breathing and circulation after a move or a change.
 - The rapid body survey is "rapid-body-survey" (and skin-primary) only: it is not the secondary exam, so it earns no pe-* item.
@@ -102,6 +117,8 @@ EXAMPLES (newest candidate line -> say)
   "what do i see when i walk in" -> [examiner: the sheet's first look, nothing more]
   "hello sir what is your name" -> [patient: the name only]
   "i check his breathing" -> [examiner: "What are you looking for?"]   then "rate and quality" -> record respirations (the engine speaks)
+  "what is her breathing like" -> [examiner: the sheet's breathing finding]        "now i do the head to toe" -> []
+  "did she eat today" (patient unresponsive, care aide present) -> [examiner: "The care aide says nothing today, she refused breakfast."]
   "partner get the stair chair" -> [partner: "Got it."]
   "any bleeding or ulcer" (to the patient, not on the sheet) -> [patient: "No."]
   "i reassess abc" -> [examiner: "Airway's clear, breathing's unchanged, radial pulse is present."]
@@ -328,3 +345,58 @@ def build_audit_user(sheet, track, targets, transcript):
             + '\n\nMOVES NOT RECORDED: ' + json.dumps(targets['moves'])
             + '\nTRANSPORT RECORDED: ' + json.dumps(targets['transportRecorded'])
             + '\n\nTRANSCRIPT:\n' + transcript)
+
+
+# ---- a second opinion before a MISTAKE is recorded during the call. The live examiner judges one line at a time and has been
+# seen to record "CPAP applied incorrectly" on "i check the mask seal, is it tight" - and the scenario then made the patient
+# deteriorate although the candidate had done everything right. A mistake that changes the scenario must be certain.
+VERIFY_SYSTEM = """You check ONE claim about a paramedic candidate in a simulated practical exam. A live examiner, reading one line at a
+time, believes the candidate has just made the mistake described below. The live examiner is often wrong about mistakes: it mistakes a
+question, a check, a plan, or the correct action said in poor English for the mistake.
+""" + SPOKEN_NOTE + """
+Read the last lines of the call and answer through the verdict tool:
+- happened = true ONLY if the candidate's own words in the NEWEST line (read with the lines just before it) plainly do the wrong thing
+  described: the wrong number, position, order, device, or the forbidden act itself.
+- happened = false if they asked about it, checked it, said they would avoid it, did it correctly, or the line is about something else.
+  When in doubt: false. A real mistake will still be found when the whole call is reviewed at the end.
+- quote = the candidate's words that show it (empty when false)."""
+
+
+PICK_SYSTEM = """You check ONE deduction that an assistant wants to make against a paramedic candidate after a simulated practical exam.
+The assistant read the whole call quickly and is often wrong: it gets the ORDER of two actions backwards, it charges the candidate for
+something the candidate did say in other words or a few lines later, or it blames the candidate for the microphone's mistakes.
+""" + SPOKEN_NOTE + """
+Read the transcript and answer through the verdict tool:
+- happened = true ONLY if the candidate's own lines plainly show exactly the error in the deduction's wording - if it is about an order,
+  check the times of both actions; if it is about a wrong technique, the wrong technique must be in their words.
+- happened = false if the transcript shows the opposite, shows it done correctly anywhere, or leaves it unclear. When in doubt: false.
+- THE STATION'S MARKING SHEET is the only standard. If the candidate did what the sheet says for this item - in any wording - there is
+  no error, whatever another textbook or your own practice would do differently.
+- error = the concrete thing the candidate did wrong, in one plain sentence ("gave the second spray 1 minute after the first").
+  If you cannot name it from their own words, happened is false.
+- quote = the candidate line(s) that prove it (empty when false)."""
+
+
+def pick_tool():
+    return {'name': 'verdict', 'description': 'Whether this deduction is justified by what the candidate said.',
+            'input_schema': {'type': 'object', 'properties': {'happened': {'type': 'boolean'}, 'error': {'type': 'string'}, 'quote': {'type': 'string'}},
+                             'required': ['happened', 'error', 'quote'], 'additionalProperties': False}}
+
+
+def build_pick_user(item_name, pick, transcript, expected=()):
+    return ('THE DEDUCTION: ' + item_name + ' - "' + (pick.get('errorEn') or '') + '" (' + str(pick.get('weight')) + ' points)'
+            + '\nTHE ASSISTANT\'S EVIDENCE: ' + (pick.get('quote') or '(none)')
+            + "\n\nTHE STATION'S MARKING SHEET FOR THIS ITEM:\n" + ('\n'.join('- ' + x for x in expected) or '(nothing specific)')
+            + '\n\nTRANSCRIPT:\n' + transcript)
+
+
+def verify_tool():
+    return {'name': 'verdict', 'description': 'Whether the candidate really made this mistake in the newest line.',
+            'input_schema': {'type': 'object', 'properties': {'happened': {'type': 'boolean'}, 'quote': {'type': 'string'}},
+                             'required': ['happened', 'quote'], 'additionalProperties': False}}
+
+
+def build_verify_user(key, description, recent, newest):
+    return ('THE MISTAKE: ' + key.replace('-', ' ') + ' - ' + description
+            + '\n\nTHE LAST LINES OF THE CALL:\n' + recent
+            + '\n\nNEWEST CANDIDATE LINE: ' + newest)

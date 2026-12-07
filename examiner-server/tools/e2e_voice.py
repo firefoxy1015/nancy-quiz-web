@@ -6,9 +6,14 @@ Usage: python examiner-server/tools/e2e_voice.py <script> [base_url] [--pace sec
   md-02-voice   light accent; skips the functional enquiry, the back / arm exam, priming and the PCR (must lose those points and nothing else)
   md-02-heavy   heavy accent, every clinical word misheard, the whole call done properly   (must PASS; only its 9-minute vitals gap and the missing PCR cost points)
   tr-08-heavy   trauma, non-RTC: three-drug analgesia before the traction splint            (must PASS: the drug order is what the rules judge)
+  md-02-we      md-02-heavy with the drugs given as "we give ..." and the second spray named only as a spray   (must score what md-02-heavy scores)
+  gen:<station> a script written by tools/voice_gen.py (tools/voice_scripts/<station>-pcp.json): the whole call done properly in very short
+                bursts, every line tagged with the checklist actions it does - the run ends with a FAIRNESS list of deductions for things it DID do
+                (a tag is the generator's opinion: read an UNFAIR line before believing it)
 Run these before and after any change to the prompts, the engine's detectors or the finish pass.
---pace 5 keeps a human rhythm (the relay throttles a key that is hit too fast). Spends real model calls: one per line that is not a
-plain vitals request, plus three at the end. Needs EXAMINER_DAILY_CAP=1000 on the local server.
+--pace 3 keeps a human rhythm. --merge 3 (gen: scripts) sends up to three bursts said within 8 s as one line, the way the page does
+when she keeps talking while the examiner is thinking. Spends real model calls: one per line that is not a plain vitals request, plus
+three or four at the end. Start the local server with the MAIN key only and EXAMINER_DAILY_CAP=3000.
 """
 import io, json, sys, time, urllib.request
 sys.stdout = io.TextIOWrapper(sys.stdout.buffer, encoding='utf-8', errors='replace')
@@ -16,6 +21,7 @@ name = sys.argv[1]
 BASE = next((a for a in sys.argv[2:] if a.startswith('http')), 'http://127.0.0.1:8787')
 dump = sys.argv[sys.argv.index('--dump') + 1] if '--dump' in sys.argv else None
 PACE = float(sys.argv[sys.argv.index('--pace') + 1]) if '--pace' in sys.argv else 0   # seconds between turns: a human pace
+MERGE = int(sys.argv[sys.argv.index('--merge') + 1]) if '--merge' in sys.argv else 1   # gen: scripts only - send N bursts as one line, the way the page does when she keeps talking while the examiner thinks
 
 
 def post(path, body):
@@ -272,7 +278,28 @@ S['tr-08-heavy'] = ('tr-08', 'pcp', [
 ])
 
 
-sid, track, script = S[name]
+# the same call, the drugs given the way many candidates say it: "we give ...", and the second spray without the drug's name
+S['md-02-we'] = ('md-02', 'pcp', [(t, {346: "ok we give essay 160 milligram chew it now", 378: "we give one spray night row under the tongue now",
+                                        580: "second spray under the tongue now"}.get(t, x)) for t, x in S['md-02-heavy'][2]])
+PCR, DOES = {}, {}
+if name.startswith('gen:'):   # a script written by tools/voice_gen.py: every line says which checklist actions it is meant to do
+    import os
+    g = name[4:] if name[4:].rsplit('-', 1)[-1] in ('pcp', 'emr') else name[4:] + '-pcp'
+    d = json.load(io.open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'voice_scripts', g + '.json'), encoding='utf-8'))
+    lines = d['lines']
+    if MERGE > 1:   # bursts less than 8 s apart go out together, joined the way the page joins them
+        merged = []
+        for l in lines:
+            if merged and merged[-1]['n'] < MERGE and l['sec'] - merged[-1]['sec'] < 8:
+                m = merged[-1]
+                m.update(sec=l['sec'], text=m['text'] + '. ' + l['text'], does=m['does'] + [x for x in l['does'] if x not in m['does']], n=m['n'] + 1)
+            else:
+                merged.append(dict(l, n=1))
+        lines = merged
+    sid, track, script, PCR = d['sid'], d['track'], [(l['sec'], l['text']) for l in lines], d.get('pcr') or {}
+    DOES = {l['sec'] * 1000: l['does'] for l in lines}
+else:
+    sid, track, script = S[name]
 start = post('/api/examiner/start', {'scenarioId': sid, 'track': track})
 print('BRIEF:', start['scenario']['titleEn'])
 print('DISPATCH:', start['brief']['dispatchEn'])
@@ -306,7 +333,7 @@ lat.sort()
 print(f'\n{len(script)} lines, {len(lat)} model calls, latency median {lat[len(lat) // 2]:.1f}s, p90 {lat[int(len(lat) * .9)]:.1f}s, max {lat[-1]:.1f}s')
 end = script[-1][0] * 1000 + 30000
 a = time.time()
-fin = post('/api/examiner/finish', {'scenarioId': sid, 'track': track, 'endMs': end, 'log': log, 'events': events, 'pcr': {}})
+fin = post('/api/examiner/finish', {'scenarioId': sid, 'track': track, 'endMs': end, 'log': log, 'events': events, 'pcr': PCR})
 f = fin['form']
 print(f'\nSCORE {f["score"]}', 'PASS' if f['pass'] else 'FAIL', 'AUTOFAIL' if f['autofail'] else '', f'(graded in {time.time() - a:.0f}s)')
 for row in f['rows']:
@@ -315,5 +342,35 @@ print('closing:', json.dumps(fin['closing'])[:600])
 print('audit:', fin.get('audit', {}).get('status'))
 for n in fin.get('audit', {}).get('notes', []):
     print(f"  {n['kind']:9s} [{n['t'] // 60000:02d}:{n['t'] // 1000 % 60:02d}] {n['what'][:90]} | {n['quote'][:80]}")
+if DOES:   # fairness: a deduction for an action the script DID do is the examiner's mistake, not the candidate's
+    import os
+    sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+    import engine
+    sheet = engine.load_sheet(sid)
+    by_action = {e['actionEn']: e for e in sheet['expected']}
+    said = {}
+    for l in log:
+        if l['role'] == 'candidate':
+            for eid in DOES.get(l['t'], []):
+                said.setdefault(eid, []).append(l)
+    unfair = 0
+    print()
+    print('FAIRNESS (deductions for actions the script did say):')
+    for row in f['rows']:
+        q = row['evidence'].get('quote', '')
+        if row['source'] != 'engine-presence' or not q.startswith('not done / not verbalized: '):
+            continue
+        e = by_action.get(q[len('not done / not verbalized: '):])
+        if e and e['eid'] in said:
+            unfair += 1
+            print(f"  UNFAIR -{row['weight']} {e['eid']} {row['itemId']}: {e['actionEn'][:110]}")
+            for l in said[e['eid']][:6]:
+                print(f"      [{l['t'] // 60000:02d}:{l['t'] // 1000 % 60:02d}] {l['text'][:80]}  -> {', '.join(l.get('got') or []) or 'nothing'}")
+    blank = [l for l in log if l['role'] == 'candidate' and DOES.get(l['t']) and not l.get('got')]
+    print(f"  {unfair} unfair presence deductions; {len(blank)} of {sum(1 for t in DOES if DOES[t])} action lines were credited nothing when said (the audit may have caught them later)")
+    print('OTHER DEDUCTIONS TO REVIEW:')
+    for row in f['rows']:
+        if row['source'] != 'engine-presence':
+            print(f"  -{row['weight']:3d} {row['itemId']:24s} {row['errorEn'][:90]} | {row['evidence'].get('quote', '')[:110]} [{row['source']}]")
 if dump:
     json.dump({'log': log, 'events': events, 'fired': fired, 'fin': fin, 'sid': sid, 'track': track, 'end': end}, io.open(dump, 'w', encoding='utf-8'), ensure_ascii=False, indent=1)

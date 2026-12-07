@@ -195,6 +195,34 @@ FILLER = re.compile(r"^\s*(ok(ay)?|alright|all right|noted|understood|acknowledg
 CLARIFY = re.compile(r'\bwhat (are|exactly are) you (assessing|checking|looking for|looking at|asking)\b|\brepeat (that|it)\b|\bsay (that|it) again\b|\bcan.?t answer that\b', re.I)   # dropped whenever the engine gave the vital asked for
 
 
+# a line of history told by someone at the scene ("Care aide: ...", "Her husband says ..."): never the examiner giving a dose away
+ATTRIBUTED = re.compile(r"^\s*(?:the |her |his |a )?[a-z][\w' -]{1,28}?(?: says| adds| tells you| answers| replies| explains)?\s*:"
+                        r"|^\s*(?:he|she|they|the \w+|her \w+|his \w+)(?: \w+)? (?:says|say|adds|tells you|answers|replies|explains)\b", re.I)
+QUESTION_RX = re.compile(r"^\s*(?:(?:ok(?:ay)?|so|and|um+|uh+|now|then|sir|ma'?am|partner|hello|hi)[\s,]+)*"
+                         r"(?:what|whats|what's|how|when|where|who|which|why|is|are|was|were|do|does|did|can|could|has|have|had|any|will|would)\b"
+                         r"|\b(?:what is|what are|what's|whats|how is|how are|how much|how many|is there|are there|do i (?:see|hear|find|feel)|can you tell)\b", re.I)
+
+
+def _is_question(raw, heard):
+    return '?' in (heard or '') or bool(QUESTION_RX.search(raw or ''))
+
+
+def _dose_leak(line, sheet, readings, question):
+    """The examiner must not tell the candidate a treatment dose ("160 milligrams, chewed" after "i give ASA").
+    Not a leak: the patient or a bystander giving the history (home medications come with their doses), an answer to a
+    question, and any line that is not about one of the station's own drugs."""
+    if question or line.get('role') != 'examiner' or not re.search(engine.DOSE, line['text'].lower()) or ATTRIBUTED.search(line['text']):
+        return False
+    names = [a.lower() for d in sheet.get('drugs', []) for a in [d['key'].replace('-', ' ')] + (d.get('namesEn') or []) if len(a) >= 3]
+    hay = (line['text'] + ' . ' + ' . '.join(readings)).lower()
+    return any(re.search(r'\b' + re.escape(a) + r'\b', hay) for a in names)
+
+
+def _mistake_keys(sheet):
+    """Special events that are mistakes (they cost points, and many of them make the patient deteriorate)."""
+    return {sp['key'] for sp in sheet.get('specialEvents', [])} & engine.bad_act_names(sheet)
+
+
 def _filler(line):
     """Examiner acknowledgements carry no information; real examiners stay silent."""
     return line.get('role') == 'examiner' and bool(FILLER.match(line.get('text', '')))
@@ -317,17 +345,54 @@ def turn(req: TurnReq):
         own = list(quick)
         own += [e for e in engine.detect(readings, sheet, track, t, req.events) if e['name'] not in {q['name'] for q in quick}]
     raw_events += own
+    if any(e['name'] == 'rapid-body-survey' for e in raw_events):   # the survey names the regions, it does not examine them: no pe-* from it,
+        raw_events = [e for e in raw_events if not e['name'].startswith('pe-')]   # whoever reported it (the model or the sheet's trigger words)
     cand_lines = [{'t': c['t'], 'text': r} for c in prior for r in c['readings']] + [{'t': t, 'text': r} for r in readings + [req.text]]
     respeak = []
     events, vital_events = engine.merge_events(req.events, raw_events, cand_lines, t, strict=engine.bad_act_names(sheet), respeak=respeak)
     asked = vital_events + respeak   # a vital asked again within the same minute is one measurement, but the question is still answered
-    say = _strip_vital_lines([s for s in inp.get('say', []) if s.get('text') and not _filler(s)], asked)
-    if not due:   # the examiner never tells the candidate a dose: that is the candidate's knowledge to show
-        say = [s for s in say if not (s['role'] == 'examiner' and re.search(engine.DOSE, s['text'].lower()))]
-    if t < engine.EXAM_MS:   # only the clock ends the scenario (the browser announces it at 40:00); the model has been seen to say it early
-        say = [s for s in say if not re.search(r'scenario is over|time is up|complete your patient care report', s['text'], re.I)]
-    if asked:   # a pulse/BP/resp check is a defined assessment: the manual says give the value, not "what are you assessing?"
-        say = [s for s in say if not (s['role'] == 'examiner' and CLARIFY.search(s['text']))]
+    question = _is_question(req.text, heard)
+
+    def clean(lines):
+        say = _strip_vital_lines([s for s in (lines or []) if s.get('text') and not _filler(s)], asked)
+        if not due:   # the examiner never tells the candidate a treatment dose: that is the candidate's knowledge to show
+            say = [s for s in say if not _dose_leak(s, sheet, readings, question)]
+        if t < engine.EXAM_MS:   # only the clock ends the scenario (the browser announces it at 40:00); the model has been seen to say it early
+            say = [s for s in say if not re.search(r'scenario is over|time is up|complete your patient care report', s['text'], re.I)]
+        if asked:   # a pulse/BP/resp check is a defined assessment: the manual says give the value, not "what are you assessing?"
+            say = [s for s in say if not (s['role'] == 'examiner' and CLARIFY.search(s['text']))]
+        if question:   # a question is never answered with "what are you looking for?"
+            say = [s for s in say if not (s['role'] == 'examiner' and re.search(r'what (are|exactly are) you (assessing|checking|looking)', s['text'], re.I))]
+        return say
+    say = clean(inp.get('say'))
+    flags = [f for f in inp.get('flags', []) if f]
+    # a mistake that the live model pins on one line (and that may make the patient deteriorate) needs a second opinion
+    mistakes = _mistake_keys(sheet)
+    for e in [e for e in events if e['name'] in mistakes]:
+        desc = next((sp.get('descriptionEn', '') for sp in sheet.get('specialEvents', []) if sp['key'] == e['name']), '')
+        try:
+            v, _, st = llm.tool_call(prompts.VERIFY_SYSTEM, [{'role': 'user', 'content': prompts.build_verify_user(
+                e['name'], desc, _transcript(req.log[-12:]), req.text + (f' (understood as: {heard})' if heard else ''))}],
+                prompts.verify_tool(), max_tokens=300, fast=True)
+        except RuntimeError:
+            v, st = None, 'unavailable'
+        if st != 'ok' or not v or not v.get('happened'):
+            events = [x for x in events if x is not e]
+            flags.append('unconfirmed:' + e['name'])
+    # a question that got nothing back (the model stayed silent, or its line was filtered): ask once more for the answer alone
+    if model_ok and not in_report and question and not say and not asked and t < engine.EXAM_MS:
+        nudge = (user + '\n[ENGINE] That line asks something and nothing was said back. Answer it now in ONE short line, in the right voice: '
+                 'the finding from the sheet, the patient, or the bystander who knows (a bystander answers for a patient who cannot). '
+                 'Already answered: say it again briefly. Not on the sheet: the examiner says "Nothing remarkable." or the person says "No." '
+                 'Never a question back, never a dose of a drug the candidate is about to give. If the line truly asks nothing, return an empty say.')
+        try:
+            again, _, st = llm.tool_call(system, _history_messages(req.log) + [{'role': 'user', 'content': nudge}], prompts.turn_tool(sheet, track), fast=True)
+        except RuntimeError:
+            again, st = None, 'unavailable'
+        if st == 'ok' and again:
+            say = clean(again.get('say'))
+            if say:
+                flags.append('answered-on-retry')
     # engine speaks the vitals, only what was measured, from the unlocked set (re-evaluated with the new events)
     vset_now = engine.current_vitals_set(sheet, req.events + events, t, fired)
     for v in asked:
@@ -340,7 +405,7 @@ def turn(req: TurnReq):
         if sc['id'] in fired:
             events.append({'t': t, 'name': 'state:' + sc['id'], 'eids': [], 'quote': '', 'components': ['state']})
     return {'say': say, 'events': events, 'fired': sorted(fired), 'engineLines': engine_lines,
-            'flags': [f for f in inp.get('flags', []) if f][:5], 'channel': ch,
+            'flags': flags[:6], 'channel': ch,
             'heard': heard if engine._norm(heard) != engine._norm(req.text) else '', 'credited': _labels(events, sheet)}
 
 
@@ -391,8 +456,31 @@ def finish(req: FinishReq):
         f_audit, f_closing = pool.submit(run_audit), pool.submit(run_closing)
         audit, _, audit_status = f_audit.result()
         inp, ch, status = f_closing.result()
-    events, notes = engine.apply_audit(sheet, track, req.events, audit if audit_status == 'ok' else None, _candidate_spellings(req.log))
+    cand = _candidate_spellings(req.log)
+    events, notes = engine.apply_audit(sheet, track, req.events, audit if audit_status == 'ok' else None, cand,
+                                       report_ts=set(engine.report_chain(_report_lines(cand))))
     closing, quality = engine.finalize_closing(inp if status == 'ok' else None, sheet, req.log, pcr_submitted)
+
+    def confirmed(q):   # a judgement call costs points only when a second reader of the whole call agrees
+        try:
+            name = (engine.items().get(q.get('itemId')) or {}).get('nameEn', q.get('itemId') or '')
+            expected = [e['actionEn'] for e in engine.applicable_expected(sheet, track) if e['itemId'] == q.get('itemId')]
+            if q.get('itemId') in ('protocols', 'skill-drug-admin'):   # how each drug is meant to be given here
+                expected += [f"{(d.get('namesEn') or [d['key']])[0]}: {d.get('doseEn', '')}" for d in sheet.get('drugs', []) if d.get('licence', 'both') in ('both', track)]
+            v, _, st = llm.tool_call(prompts.PICK_SYSTEM, [{'role': 'user', 'content': prompts.build_pick_user(name, q, transcript[-60000:], expected)}],
+                                     prompts.pick_tool(), model=llm.FINISH_MODEL, max_tokens=500)
+            return st == 'ok' and bool(v) and bool(v.get('happened')) and len((v.get('error') or '').strip()) >= 12
+        except Exception:
+            return False
+    if quality:
+        with concurrent.futures.ThreadPoolExecutor(max_workers=2) as pool:
+            keep = list(pool.map(confirmed, quality))
+        dropped = [q for q, k in zip(quality, keep) if not k]
+        quality = [q for q, k in zip(quality, keep) if k]
+        for q in dropped:
+            notes.append({'kind': 'removed', 't': int(q.get('t') or 0) * 1000 if (q.get('t') or 0) < 10000 else int(q.get('t') or 0),
+                          'what': 'a deduction the first review proposed ("' + (q.get('errorEn') or '')[:90] + '") did not hold on a second reading',
+                          'quote': (q.get('quote') or '')[:200]})
     form = engine.score(sheet, track, events, end_ms, closing=closing, quality=quality)
     # feedback
     fb_user = ('GRADING FORM:\n' + json.dumps({k: form[k] for k in ('score', 'pass', 'autofail', 'rows', 'vitalsSets', 'transport')}, ensure_ascii=False, indent=1)

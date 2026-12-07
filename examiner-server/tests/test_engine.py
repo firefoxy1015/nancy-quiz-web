@@ -713,3 +713,143 @@ def test_a_pcr_mismatch_with_the_same_figures_on_both_sides_is_dropped():
     s, e, closing = perfect()
     closing['pcr'] = {'submitted': True, 'missingFields': [], 'mismatches': ['treatments: PCR says nitro given at 09:30 and 13:30 vs nitro was given around 09:30 and 13:30']}
     assert not [r for r in engine.score(s, 'pcp', e, 21 * M, closing=closing)['rows'] if r['itemId'] == 'documentation']
+
+
+# ---------------------------------------------------------------- v98: found by the generated voice candidates (tools/voice_gen.py)
+def test_saying_the_vitals_are_done_is_not_asking_for_them():
+    for line in ['baseline vitals are complete this is anaphylaxis with airway threat', 'okay baseline vitals done now i give the medication',
+                 'after baseline vitals i give nitro', 'vitals are done']:
+        assert engine.vitals_events(line, 0, []) == [] and engine.pure_vitals_request(line, 0, []) == [], line
+    for line in ['i need baseline vitals now', 'second set of vitals', 'repeat vitals']:
+        assert {e['name'] for e in engine.vitals_events(line, 0, [])} == {'blood-pressure', 'pulse', 'respirations'}, line
+
+
+def test_describing_a_vital_is_a_read_back_not_a_new_measurement():
+    assert engine.reads_back('pulse', 'pulse is weak and very fast') and engine.reads_back('blood-pressure', engine.asr_fix('b p is still low'))
+    assert engine.reads_back('pulse-oximetry', engine.asr_fix('sets are better now'))
+    for line in ['what is the pulse like is it strong', 'pulse is it strong', 'i check pulse again', 'Her pulse is?']:
+        assert not engine.reads_back('pulse', line), line
+    got = engine.guard_model_events([{'t': 0, 'name': 'pulse', 'eids': [], 'quote': 'pulse is weak', 'components': ['strength']}], ['pulse is weak and very fast'], VOICE_SHEET)
+    assert got == []
+    got = engine.guard_model_events([{'t': 0, 'name': 'pulse', 'eids': [], 'quote': 'pulse', 'components': ['strength']}], ['pulse is it strong', 'Pulse, is it strong?'], VOICE_SHEET)
+    assert [e['name'] for e in got] == ['pulse']
+
+
+def test_more_speech_recognition_repairs():
+    fix = engine.asr_fix
+    assert fix('sets now') == 'sats now' and fix('two sets of vitals') == 'two sets of vitals'
+    assert [e['name'] for e in engine.pure_vitals_request('what is her sets now', 0, [])] == ['pulse-oximetry']
+    assert fix('can i check her peoples') == 'can i check her pupils' and fix('peoples') == 'pupils'
+    assert fix('i apply see pap at 5') == 'i apply CPAP at 5' and fix('sal beauty mall and april tropium') == 'salbutamol and ipratropium'
+    assert fix('apply a tournament high and tight') == 'apply a tourniquet high and tight' and fix('tournament time is 1405') == 'tourniquet time is 1405'
+    assert fix('he was hurt at a soccer tournament') == 'he was hurt at a soccer tournament'
+
+
+def test_the_reading_of_a_line_never_brings_numbers_the_candidate_did_not_say():
+    assert engine.own_words('sets now', 'SpO2 is 96% now.') == ''                   # the model answered instead of repairing
+    assert engine.own_words('sets now', 'Sats now?') == 'Sats now?'
+    assert engine.own_words('b p one forty eight over ninety two', 'BP 148 over 92.') == 'BP 148 over 92.'
+    assert engine.own_words('i give 160 essay', 'I give 160 mg ASA.') == 'I give 160 mg ASA.'
+
+
+def test_we_give_is_giving_but_the_plan_and_the_summary_are_not():
+    asa, ntg = VOICE_SHEET['drugs']
+    said = lambda s: engine.spellings(s)
+    for line in ['we give asa 160 milligram chew now', 'ok we give him the aspirin now', 'we give essay']:
+        assert engine.drug_evidence(said(line), asa) and engine.drug_evidence(said(line), asa, trusted=True), line
+    for line in ['partner can you prep the stretcher we give asa here then load fast',    # the plan, told to the partner
+                 'we give asa 160 and two nitro e t a 12 minutes', '62 year old male chest pain we give asa',   # lines of a report
+                 'we give asa and nitro and oxygen', 'we gave asa 160 already']:           # a summary, a look back
+        assert not engine.drug_evidence(said(line), asa, trusted=True), line
+        assert not [e for e in engine.drug_events(engine.asr_fix(line), VOICE_SHEET, 'pcp', 0, []) if e['name'] == 'drug:asa'], line
+    assert engine.drug_evidence(said('i give asa first then nitro'), asa)
+
+
+def test_the_audit_never_takes_a_dose_from_a_line_of_a_report():
+    cand = [{'t': 310000, 'readings': ['we give essay 160 chew now', 'We give ASA 160, chew now.']},
+            {'t': 650000, 'readings': ['we give essay 160 chew']}]                           # the same words, said inside the radio report
+    live = [{'t': 310000, 'name': 'drug:asa', 'eids': [], 'quote': 'we give essay 160 chew now', 'components': []}]
+    audit = {'drugs': [{'key': 'asa', 't': 310, 'quote': 'we give essay 160 chew now'}, {'key': 'asa', 't': 650, 'quote': 'we give essay 160 chew'}]}
+    events, _ = engine.apply_audit(VOICE_SHEET, 'pcp', live, audit, cand, report_ts={650000})
+    assert [(e['t'], e['name']) for e in events] == [(310000, 'drug:asa')]
+    events, _ = engine.apply_audit(VOICE_SHEET, 'pcp', live, {'drugs': []}, cand, report_ts={650000})
+    assert [(e['t'], e['name']) for e in events] == [(310000, 'drug:asa')]                  # the audit listed nothing: a plainly given dose stays
+
+
+def test_history_told_by_a_bystander_is_never_filtered_as_a_dose_leak():
+    import main
+    sheet = {'drugs': [{'key': 'glucagon', 'namesEn': ['glucagon']}, {'key': 'asa', 'namesEn': ['ASA', 'aspirin']}], 'specialEvents': [], 'protocolRules': []}
+    line = lambda text, role='examiner': {'role': role, 'text': text}
+    leak = lambda text, said, q=False, role='examiner': main._dose_leak(line(text, role), sheet, [said], q)
+    assert leak('160 milligrams, chewed.', 'i give asa')                                                       # the examiner supplying the dose
+    assert not leak('Care aide: She took her usual 18 units of long-acting insulin at 0700.', 'did she take insulin today', q=True)
+    assert not leak('He says apixaban 5 milligrams twice a day.', 'what medications she taking', q=True)
+    assert not leak('Her husband says she takes aspirin 81 milligrams every day.', 'i give asa')              # history, told by someone at the scene
+    assert not leak('SpO2 is 90 percent on 15 litres.', 'what is her sats')                                    # not about a station drug
+    assert not leak('Two tablets of 80 milligrams.', 'i give asa', role='patient')
+    assert main._is_question('what medications she taking', '') and main._is_question('sir any allergy', 'Sir, any allergy?')
+    assert main._is_question('ok so is her airway open', '') and not main._is_question('i put on my gloves', 'I put on my gloves.')
+
+
+def test_only_mistakes_need_a_second_opinion():
+    import main
+    assert main._mistake_keys(VOICE_SHEET) == {'nitro-spray-not-primed', 'patient-walks'}   # pde5-screened is a good act: recorded as reported
+
+
+FLUID_SHEET = dict(VOICE_SHEET, drugs=[{'key': 'normal-saline', 'namesEn': ['normal saline', 'NS', 'saline', 'fluid bolus', 'IV fluids']},
+                                       {'key': 'txa', 'namesEn': ['TXA', 'tranexamic acid']}, {'key': 'd10w', 'namesEn': ['D10W', 'dextrose']}])
+
+
+def test_a_drug_in_the_candidates_own_words_is_that_drug_when_the_examiner_says_so():
+    ns, txa, d10 = FLUID_SHEET['drugs']
+    said = lambda s: engine.spellings(s)
+    ev = lambda line, drug, trusted=True: engine.drug_evidence(said(line), drug, trusted=trusted, sheet=FLUID_SHEET)
+    assert engine.asr_fix('i v is in normal sailing running') == 'IV is in normal saline running' and engine.asr_fix('500 m l bolus') == '500 mL bolus'
+    for line in ['i v is in left arm 18 g normal sailing running', 'i give 500 m l bolus first then reassess', 'i run second 500 m l now',
+                 'bp is still not 90 i give more fluid']:
+        assert ev(line, ns), line                                              # the live examiner or the audit says saline: accepted
+    assert not ev('i give 500 m l bolus first', ns, trusted=False)             # the engine alone does not guess from "bolus"
+    for line in ['do you want the fluid bolus', 'any allergy to saline', 'im giving t x a 2 gram i v over 1 minute now',     # a question; another drug
+                 'i give d 10 w 250 m l bolus']:
+        assert not ev(line, ns), line
+    ntg = VOICE_SHEET['drugs'][1]
+    assert engine.drug_evidence(said('second spray under the tongue now'), ntg, trusted=True, sheet=VOICE_SHEET)
+    assert not engine.drug_evidence(said('lift your tongue'), ntg, trusted=True, sheet=VOICE_SHEET)
+
+
+def test_the_audit_credits_a_dose_named_in_the_lines_just_before_it():
+    cand = [{'t': 590000, 'readings': ['i v is in left arm normal sailing t k o', 'IV is in left arm, normal saline TKO.']},
+            {'t': 631000, 'readings': ['first 500 running now']},
+            {'t': 900000, 'readings': ['okay it is running now']}]                           # five minutes later: nothing near it names the drug
+    audit = {'drugs': [{'key': 'normal-saline', 't': 631, 'quote': 'first 500 running now'}, {'key': 'normal-saline', 't': 900, 'quote': 'okay it is running now'}]}
+    events, notes = engine.apply_audit(FLUID_SHEET, 'pcp', [], audit, cand)
+    assert [(e['t'], e['name']) for e in events] == [(631000, 'drug:normal-saline')]
+    assert [n['kind'] for n in notes] == ['credited']
+
+
+def test_an_audit_credit_must_be_about_that_region_or_system():
+    sh = dict(VOICE_SHEET, expected=VOICE_SHEET['expected'] + [
+        {'eid': 'E06', 'itemId': 'pe-upper-extremities', 'weight': 5, 'licence': 'both', 'phase': 'exam', 'actionEn': 'Arms', 'triggers': []},
+        {'eid': 'E07', 'itemId': 'fe-cardiovascular', 'weight': 5, 'licence': 'both', 'phase': 'fe', 'actionEn': 'FE - Cardiovascular', 'triggers': []},
+        {'eid': 'E08', 'itemId': 'fe-gi-gu', 'weight': 5, 'licence': 'both', 'phase': 'fe', 'actionEn': 'FE - GI/GU', 'triggers': []}])
+    cand = [{'t': 100000, 'readings': ['i palpate the chest and the abdomen']}, {'t': 110000, 'readings': ['check the legs for swelling']},
+            {'t': 120000, 'readings': ['does the pain go anywhere']}, {'t': 130000, 'readings': ['any nausea or problem pee']},
+            {'t': 140000, 'readings': ['any pain in your back'], }, {'t': 150000, 'readings': ['squeeze my hands']}]
+    audit = {'credits': [{'eid': 'E04', 't': 100, 'quote': 'i palpate the chest and the abdomen'},     # not the back
+                         {'eid': 'E06', 't': 110, 'quote': 'check the legs for swelling'},              # not the arms
+                         {'eid': 'E07', 't': 120, 'quote': 'does the pain go anywhere'},                # not a cardiovascular enquiry
+                         {'eid': 'E08', 't': 130, 'quote': 'any nausea or problem pee'}]}
+    events, _ = engine.apply_audit(sh, 'pcp', [], audit, cand)
+    assert [e['name'] for e in events] == ['fe-gi-gu']
+    audit = {'credits': [{'eid': 'E04', 't': 140, 'quote': 'any pain in your back'}, {'eid': 'E06', 't': 150, 'quote': 'squeeze my hands'}]}
+    events, _ = engine.apply_audit(sh, 'pcp', [], audit, cand)
+    assert [e['name'] for e in events] == ['pe-back', 'pe-upper-extremities']
+
+
+def test_the_audit_gives_no_exam_credit_for_the_rapid_body_survey_line():
+    cand = [{'t': 150000, 'readings': ['rapid body survey chest abdomen pelvis legs arms back']}, {'t': 700000, 'readings': ['any pain in your back']}]
+    live = [{'t': 150000, 'name': 'rapid-body-survey', 'eids': [], 'quote': 'rapid body survey', 'components': []}]
+    events, _ = engine.apply_audit(VOICE_SHEET, 'pcp', live, {'credits': [{'eid': 'E04', 't': 150, 'quote': 'rapid body survey chest abdomen pelvis legs arms back'}]}, cand)
+    assert not any(e['name'] == 'pe-back' for e in events)
+    events, _ = engine.apply_audit(VOICE_SHEET, 'pcp', live, {'credits': [{'eid': 'E04', 't': 700, 'quote': 'any pain in your back'}]}, cand)
+    assert any(e['name'] == 'pe-back' and e['t'] == 700000 for e in events)

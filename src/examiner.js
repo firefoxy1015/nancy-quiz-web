@@ -3,7 +3,7 @@
 // Voice: browser SpeechRecognition for the candidate, speechSynthesis for the examiner/patient/partner. No backend.
 // Every station is also kept word for word in this browser (localStorage bcprepExaminerLog, last 12) with how each
 // line got in (voice / typed / recognition confidence) and what the examiner credited for it — viewer at #/examiner-log/<sid>.
-import { S, save, bi, t, esc, nav, ico } from './app.js?v=97';
+import { S, save, bi, t, esc, nav, ico } from './app.js?v=98';
 
 const API = (() => {
   try { const o = localStorage.getItem('bcprep2.examinerApi'); if (o) return o; } catch (e) {}
@@ -30,7 +30,7 @@ const persist = (keep = true) => { S.examinerRun = run; save(); if (keep) archiv
    The server stores nothing, so the only copy of a station is the one in this browser. Every station is kept here turn by
    turn (last ARCH_MAX): what the microphone heard, what the examiner answered, what the examiner credited for each line,
    and the grading form — so a wrong deduction or a misheard sentence can be traced afterwards. */
-const ARCH_KEY = 'bcprepExaminerLog', ARCH_MAX = 12, APP_V = 97;
+const ARCH_KEY = 'bcprepExaminerLog', ARCH_MAX = 12, APP_V = 98;
 const newSid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
 function archLoad() {
   try { const a = JSON.parse(localStorage.getItem(ARCH_KEY) || '[]'); return Array.isArray(a) ? a : []; } catch (e) { return []; }
@@ -219,11 +219,12 @@ function startRec(el) {
   const r = new SR();
   r.lang = S.examinerLang || 'en-CA'; r.interimResults = true; r.continuous = true; r.maxAlternatives = 3;
   conv.rec = r; conv.base = 0; conv.seen = 0;
+  const born = Date.now(); let got = false;
   const ta = el.querySelector('#exText');
   r.onresult = e => {
     // results before `base` belong to an utterance already sent; [0] is the best guess, [1] and [2] the recogniser's other guesses
     const txt = joinResults(e.results, conv.base, 0);
-    conv.seen = e.results.length;
+    conv.seen = e.results.length; got = true;
     conv.sess = txt; conv.sessConf = confOf(e.results, conv.base); conv.sessAlts = [1, 2].map(k => joinResults(e.results, conv.base, k));
     conv.lastAt = Date.now();
     const all = pendingText();
@@ -247,7 +248,17 @@ function startRec(el) {
     conv.alts = pendingAlts(); conv.sessAlts = [];
     conv.prev = pendingText(); conv.sess = '';
     conv.conf = conv.conf.concat(conv.sessConf); conv.sessConf = [];
-    if (conv.state === 'listening') setTimeout(() => { if (conv.state === 'listening' && !conv.rec) startRec(el); }, 120);
+    // a session that dies at once without hearing anything (microphone taken by another app, no network, the speech
+    // service refusing) must not restart for ever: back off, and after four in a row hand the microphone back
+    conv.fails = (!got && Date.now() - born < 1200) ? (conv.fails || 0) + 1 : 0;
+    if (conv.state !== 'listening') return;
+    if (conv.fails >= 4) {
+      conv.fails = 0; stopConv(el, 'paused');
+      const box = el.querySelector('#exConv');
+      if (box) box.innerHTML = '<span class="ex-conv-dot"></span>⏸ ' + esc(t('The microphone stopped on its own. Tap 🎤 to try again, or type below.', '麦克风自己停了。点 🎤 再试一次，或在下面打字。'));
+      return;
+    }
+    setTimeout(() => { if (conv.state === 'listening' && !conv.rec) startRec(el); }, conv.fails ? 500 * conv.fails : 120);
   };
   try { r.start(); } catch (e) { stopConv(el, 'paused'); }
 }

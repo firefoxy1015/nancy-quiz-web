@@ -6,38 +6,34 @@ tool_use + strict schemas pass through, output_config.format and mid-conversatio
 system messages do NOT, so everything structured goes through tools and engine
 notes ride inside the user turn.
 
-Measured 2026-12-07: the relay throttles PER KEY. A key answers in 2-4 s for about twenty requests, then every
-request on it queues for 10-50 s until it has rested a few minutes, whatever the prompt size or model; the other
-key is unaffected. A spoken station sends a request every few seconds, so:
-  - the relay keys take turns (each sees half the requests);
-  - a key that answers slowly is rested and the other one is used;
-  - a live turn that has waited HEDGE_S is asked again on the other key and the first answer wins.
+The channels are tried in the order they are configured, and that is the whole policy: main key, then the second
+key, then the official API. A channel is skipped only while it is known to be down (bad key, daily allowance used
+up, server errors, no connection). Measured 2026-12-07/08, and the reason nothing cleverer is done:
+  - the main key is a flat daily allowance with prompt-cache reads (about 0.02 a turn) and stayed at ~3 s a turn
+    through 2,000+ requests in a day, seven stations at once;
+  - the second key is pay-per-use at about three times the rate, never gets a cache read (about 0.14 a turn), and
+    is throttled hard: about twenty quick answers, then 10-50 s each until it has rested a few minutes;
+  - taking turns between the keys, or asking the second key whenever the main one is a little slow ("hedging"), made
+    everything worse: the second key's queued requests slowed the main key's answers from 3 s to 10-25 s.
 """
-import concurrent.futures, json, os, time
+import json, os, time
 import anthropic
 
 CHANNELS = []
 if os.environ.get('CCVIBE_API_KEY'):
-    CHANNELS.append({'name': 'cc-vibe', 'rotate': True, 'client': anthropic.Anthropic(api_key=os.environ['CCVIBE_API_KEY'],
-                                                                                      base_url=os.environ.get('CCVIBE_BASE_URL', 'https://cc-vibe.com'),
-                                                                                      max_retries=1, timeout=120.0)})
-if os.environ.get('CCVIBE_BACKUP_KEY'):   # same relay, second key
-    CHANNELS.append({'name': 'cc-vibe-backup', 'rotate': True, 'client': anthropic.Anthropic(api_key=os.environ['CCVIBE_BACKUP_KEY'],
-                                                                                             base_url=os.environ.get('CCVIBE_BASE_URL', 'https://cc-vibe.com'),
-                                                                                             max_retries=1, timeout=120.0)})
-if os.environ.get('ANTHROPIC_API_KEY'):   # last resort only: never part of the rotation
-    CHANNELS.append({'name': 'anthropic', 'rotate': False, 'client': anthropic.Anthropic(max_retries=1, timeout=120.0)})
+    CHANNELS.append({'name': 'cc-vibe', 'client': anthropic.Anthropic(api_key=os.environ['CCVIBE_API_KEY'],
+                                                                      base_url=os.environ.get('CCVIBE_BASE_URL', 'https://cc-vibe.com'),
+                                                                      max_retries=1, timeout=120.0)})
+if os.environ.get('CCVIBE_BACKUP_KEY'):   # same relay, second key: only when the main key is down
+    CHANNELS.append({'name': 'cc-vibe-backup', 'client': anthropic.Anthropic(api_key=os.environ['CCVIBE_BACKUP_KEY'],
+                                                                             base_url=os.environ.get('CCVIBE_BASE_URL', 'https://cc-vibe.com'),
+                                                                             max_retries=1, timeout=120.0)})
+if os.environ.get('ANTHROPIC_API_KEY'):   # last resort only
+    CHANNELS.append({'name': 'anthropic', 'client': anthropic.Anthropic(max_retries=1, timeout=120.0)})
 
 MODEL = os.environ.get('EXAMINER_MODEL', 'claude-opus-5-5')
 FINISH_MODEL = os.environ.get('EXAMINER_FINISH_MODEL', MODEL)
-SLOW_S = float(os.environ.get('EXAMINER_SLOW_S', '7'))              # a live turn slower than this: the key is being throttled
-SLOW_REST_S = float(os.environ.get('EXAMINER_SLOW_REST_S', '150'))  # how long a throttled key is left alone (doubles while it stays slow, 15 min at most)
-HEDGE_S = float(os.environ.get('EXAMINER_HEDGE_S', '5'))            # ask the other key after this long (0 = never)
-_dead = {}   # channel name -> unix time until which it is skipped (errors, daily limit)
-_slow = {}   # channel name -> unix time until which it is avoided (throttled)
-_slow_n = {}  # channel name -> how many times in a row it has come back slow
-_turn = 0
-_pool = concurrent.futures.ThreadPoolExecutor(max_workers=8)
+_dead = {}   # channel name -> unix time until which it is skipped
 
 
 def _daily(e):
@@ -45,25 +41,10 @@ def _daily(e):
     return 'daily' in m and 'limit' in m
 
 
-def _order():
-    """Channels to try, best first: rested relay keys taking turns, then throttled ones (longest rested first), then the fallback."""
-    global _turn
-    now = time.time()
-    live = [c for c in CHANNELS if _dead.get(c['name'], 0) <= now]
-    fast = [c for c in live if c['rotate'] and _slow.get(c['name'], 0) <= now]
-    if len(fast) > 1:
-        _turn += 1
-        k = _turn % len(fast)
-        fast = fast[k:] + fast[:k]
-    slow = sorted([c for c in live if c['rotate'] and c not in fast], key=lambda c: _slow.get(c['name'], 0))
-    return fast + slow + [c for c in live if not c['rotate']]
-
-
-def _try(ch, fn, timed):
-    """One attempt on one channel. Marks the channel dead (errors) or slow (throttled) for the next calls."""
-    t0 = time.time()
+def _try(ch, fn):
+    """One attempt on one channel. A failure marks the channel as down for a while, so the next calls go straight to the next one."""
     try:
-        r = fn(ch['client'])
+        return fn(ch['client'])
     except anthropic.AuthenticationError:
         _dead[ch['name']] = time.time() + 600; raise
     except anthropic.RateLimitError as e:
@@ -72,52 +53,19 @@ def _try(ch, fn, timed):
         if e.status_code >= 500:
             _dead[ch['name']] = time.time() + 30
         elif _daily(e):
-            _dead[ch['name']] = time.time() + 1800   # daily quota gone: stop trying this key for half an hour
+            _dead[ch['name']] = time.time() + 1800   # daily allowance gone: stop trying this key for half an hour
         raise
     except anthropic.APIConnectionError:
         _dead[ch['name']] = time.time() + 30; raise
-    if timed:
-        if time.time() - t0 > SLOW_S:
-            _mark_slow(ch['name'])
-        else:
-            _slow_n[ch['name']] = 0
-    return r
 
 
-def _mark_slow(name):
-    if _slow.get(name, 0) > time.time():
-        return   # already resting (a hedged request reports twice)
-    _slow_n[name] = _slow_n.get(name, 0) + 1
-    _slow[name] = time.time() + min(900, SLOW_REST_S * 2 ** (_slow_n[name] - 1))
-
-
-def _call(fn, fast=False):
-    """Run fn(client) on the best channel. fast=True is a live turn: slow keys are noted, and a turn that waits
-    longer than HEDGE_S is asked again on the next channel - whichever answers first is used."""
-    order = _order()
+def _call(fn):
+    """Run fn(client) on the first channel that is up; on an error, on the next one."""
+    now = time.time()
     last = None
-    if fast and HEDGE_S > 0 and len(order) > 1:
-        first = _pool.submit(_try, order[0], fn, True)
+    for ch in [c for c in CHANNELS if _dead.get(c['name'], 0) <= now] or CHANNELS:   # everything marked down: try them all anyway
         try:
-            return first.result(timeout=HEDGE_S), order[0]['name']
-        except concurrent.futures.TimeoutError:
-            _mark_slow(order[0]['name'])
-            pending = {first: order[0], _pool.submit(_try, order[1], fn, True): order[1]}
-            while pending:
-                done, _ = concurrent.futures.wait(pending, return_when=concurrent.futures.FIRST_COMPLETED)
-                for f in done:
-                    ch = pending.pop(f)
-                    try:
-                        return f.result(), ch['name']
-                    except Exception as e:
-                        last = e
-            order = order[2:]
-        except Exception as e:
-            last = e
-            order = order[1:]
-    for ch in order:
-        try:
-            return _try(ch, fn, fast), ch['name']
+            return _try(ch, fn), ch['name']
         except anthropic.APIError as e:
             last = e
     raise RuntimeError(f'no model channel available: {last}')
@@ -125,23 +73,24 @@ def _call(fn, fast=False):
 
 def tool_call(system, messages, tool, model=None, max_tokens=2000, fast=False):
     """Ask the model to answer via one tool; returns (input dict, channel, status). The tool is forced, so the answer
-    is never prose; if a channel rejects the forced choice the call is repeated without it."""
+    is never prose; if a channel rejects the forced choice the call is repeated without it.
+    (`fast` marks a live turn; it is accepted for the callers' sake and changes nothing - see the note at the top.)"""
     def go(client, msgs, forced=False):
         kw = dict(model=model or MODEL, max_tokens=max_tokens, system=system, messages=msgs, tools=[tool])
         if forced:
             kw['tool_choice'] = {'type': 'tool', 'name': tool['name']}
         return client.messages.create(**kw)
     try:
-        resp, ch = _call(lambda c: go(c, messages, True), fast)
+        resp, ch = _call(lambda c: go(c, messages, True))
     except RuntimeError as e:
         if 'tool_choice' not in str(e):
             raise
-        resp, ch = _call(lambda c: go(c, messages), fast)
+        resp, ch = _call(lambda c: go(c, messages))
     blocks = [b for b in resp.content if b.type == 'tool_use' and b.name == tool['name']]
     if not blocks and resp.stop_reason != 'refusal':
         nudge = messages + [{'role': 'assistant', 'content': ''.join(b.text for b in resp.content if b.type == 'text') or '(no tool call)'},
                             {'role': 'user', 'content': f'[ENGINE] You must respond by calling the {tool["name"]} tool, nothing else.'}]
-        resp, ch = _call(lambda c: go(c, nudge), fast)
+        resp, ch = _call(lambda c: go(c, nudge))
         blocks = [b for b in resp.content if b.type == 'tool_use' and b.name == tool['name']]
     if resp.stop_reason == 'refusal':
         return None, ch, 'refusal'
