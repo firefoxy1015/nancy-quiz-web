@@ -4,7 +4,7 @@
 Stateless: the browser keeps the whole run (log + events) and sends it back on
 every call. The server owns the sheets, the model channel and the scoring engine.
 """
-import datetime, json, os, re, time
+import concurrent.futures, datetime, json, os, re, time
 from fastapi import FastAPI, Header, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
@@ -52,6 +52,7 @@ class TurnReq(BaseModel):
     log: List[Dict[str, Any]] = []
     events: List[Dict[str, Any]] = []
     fired: List[str] = []
+    alts: List[str] = []   # the speech recogniser's other guesses for this line (optional)
 
 
 class FinishReq(BaseModel):
@@ -132,18 +133,22 @@ def _normalize_events(sheet, track, raw, t):
     return out
 
 
+HISTORY_WINDOW = 40   # log lines sent back with every turn: answering one line never needs the whole call
+
+
 def _history_messages(log):
-    """Rebuild the conversation. Candidate turns become user messages (with the
+    """Rebuild the recent conversation. Candidate turns become user messages (with the
     engine note that preceded them); simulation lines become assistant text."""
+    cut = len(log) > HISTORY_WINDOW
     msgs = []
     buf_user, buf_asst = [], []
-    for entry in log:
+    for entry in log[-HISTORY_WINDOW:]:
         role = entry.get('role')
         line = entry.get('text', '')
         if role == 'candidate':
             if buf_asst:
                 msgs.append({'role': 'assistant', 'content': '\n'.join(buf_asst)}); buf_asst = []
-            buf_user.append(f"[{fmt_t(entry.get('t', 0))}] Candidate: {line}")
+            buf_user.append(f"[{fmt_t(entry.get('t', 0))}] Candidate: {entry.get('und') or line}")
         elif role == 'engine':
             buf_user.append(f"[ENGINE] {line}")
         else:
@@ -162,27 +167,25 @@ def _history_messages(log):
         else:
             merged.append(m)
     if merged and merged[0]['role'] == 'assistant':
-        merged.insert(0, {'role': 'user', 'content': '[ENGINE] Simulation started.'})
+        merged.insert(0, {'role': 'user', 'content': '[ENGINE] (earlier part of the call not shown)' if cut else '[ENGINE] Simulation started.'})
     return merged
 
 
-VITAL_WORDS = {'blood-pressure': ['bp', 'blood pressure'], 'pulse': ['pulse', 'heart rate'], 'respirations': ['resp', 'breath'],
+VITAL_WORDS = {'blood-pressure': ['bp', 'blood pressure', 'systolic'],
+               'pulse': ['pulse', 'heart rate', 'regular', 'strong', 'weak', 'thready', 'bounding', 'strength', 'rhythm'],
+               'respirations': ['resp', 'breath', 'shallow', 'laboured', 'labored', 'depth'],
                'gcs': ['gcs'], 'pulse-oximetry': ['spo2', 'sat', 'oximet'], 'blood-glucose': ['bgl', 'glucose', 'sugar'],
-               'temperature': ['temp'], 'pupils': ['pupil'], 'skin-vitals': ['skin']}
+               'temperature': ['temp'], 'pupils': ['pupil', 'reactive'],
+               'skin-vitals': ['skin', 'pale', 'cool', 'diaphoretic', 'sweaty', 'clammy', 'flushed', 'cyanotic']}   # incl. the words of a vital's components
 
 
-def _strip_vital_numbers(say, vital_events):
-    """The engine speaks vitals. Drop model lines that leak a value for a vital just measured."""
+def _strip_vital_lines(say, vital_events):
+    """The engine speaks vitals. Drop the model's own examiner lines about a vital the engine is answering this turn
+    (a leaked number, or the same finding said twice)."""
     if not vital_events:
         return say
-    out = []
-    for s in say:
-        txt = s['text']
-        leaky = any(re.search(r'\d{2,3}(\s*/\s*\d{2,3})?', txt) and any(w in txt.lower() for w in VITAL_WORDS.get(v['name'], [])) for v in vital_events)
-        if s['role'] == 'examiner' and leaky:
-            continue
-        out.append(s)
-    return out
+    words = [w for v in vital_events for w in VITAL_WORDS.get(v['name'], [])]
+    return [s for s in say if not (s['role'] == 'examiner' and any(w in s['text'].lower() for w in words))]
 
 
 FILLER = re.compile(r"^\s*(ok(ay)?|alright|all right|noted|understood|acknowledged|sure|go ahead|proceed|continue|carry on)"
@@ -197,6 +200,60 @@ def _filler(line):
     return line.get('role') == 'examiner' and bool(FILLER.match(line.get('text', '')))
 
 
+def _recorded_note(events):
+    seen = []
+    for e in events:
+        n = e.get('name', '')
+        if n and not n.startswith('state:') and n not in seen:
+            seen.append(n)
+    return ', '.join(seen[-80:])
+
+
+def _labels(events, sheet):
+    """What was credited for a line, in words the candidate can read. Bad acts are not shown during the call (that would be a warning)."""
+    bad = engine.bad_act_names(sheet)
+    drug = {d['key']: (d.get('namesEn') or [d['key']])[0] for d in sheet.get('drugs', [])}
+    out, seen = [], set()
+    for e in events:
+        n = e['name']
+        if n in seen or n in bad or n.startswith('state:'):
+            continue
+        seen.add(n)
+        it = engine.items().get(n)
+        if it:
+            en, zh = it['nameEn'], it.get('nameZh') or it['nameEn']
+        elif n.startswith('drug:'):
+            en, zh = 'gave ' + drug.get(n[5:], n[5:]), '给药 ' + drug.get(n[5:], n[5:])
+        elif n.startswith('move:'):
+            en, zh = 'move: ' + n[5:].replace('-', ' '), '搬运：' + n[5:].replace('-', ' ')
+        elif n.startswith('transport:'):
+            en, zh = 'transport category ' + n[10:].upper(), '转运分级 ' + n[10:].upper()
+        else:
+            en = zh = n.replace('-', ' ')
+        out.append({'name': n, 'en': en, 'zh': zh})
+    return out
+
+
+def _candidate_spellings(log):
+    """Every candidate line of the log in each of its readings (as recognised, repaired, as understood)."""
+    out = []
+    for e in log:
+        if e.get('role') != 'candidate':
+            continue
+        seen = []
+        for r in engine.spellings(e.get('text', ''), e.get('und')) + [e.get('text', '')]:
+            if r and r not in seen:
+                seen.append(r)
+        out.append({'t': e.get('t', 0), 'readings': seen, 'said': ' '.join(engine.spellings(e.get('text', ''), e.get('und'))),
+                    'rep': engine.read_as_report(e)})   # whether the live examiner read that line as a report
+    return out
+
+
+def _report_lines(prior, now=None):
+    """Input for engine.report_chain: the earlier candidate lines (as repaired, never the raw mis-hearing) and, if given, the newest."""
+    return [{'t': c['t'], 'text': c['said'], 'rep': c['rep']} for c in prior] + ([now] if now else [])
+
+
 @app.post('/api/examiner/turn')
 def turn(req: TurnReq):
     sheet = engine.load_sheet(req.scenarioId)
@@ -206,45 +263,95 @@ def turn(req: TurnReq):
     vset = engine.current_vitals_set(sheet, req.events, t, fired)
     due = engine.due_state_changes(sheet, req.events, t, fired)
     engine_lines = []
-    note = [f'time {fmt_t(t)}', f'vitals set {vset["set"]} unlocked']
-    for sc in due:
-        note.append(f'STATE CHANGE "{sc["id"]}" is now in effect; deliver its examinerLineEn now: "{sc.get("examinerLineEn","")}"')
-        fired.add(sc['id'])
-    if t >= engine.EXAM_MS:
-        note.append('TIME IS UP: say only "[Examiner] Time. The scenario is over. Please complete your patient care report." and record events for this final utterance.')
-    if t >= 12 * 60000 and not any(e['name'].startswith('transport:') for e in req.events):
-        note.append('No transport category recorded yet: if the candidate has not conveyed RTC/non-RTC by action, you may ask "What is your transport category and where are we in your timeline?"')
-    system = prompts.build_system(sheet, track, vset, fired)
-    history = _history_messages(req.log)
-    user = f"[ENGINE] {' | '.join(note)}\n[{fmt_t(t)}] Candidate: {req.text}"
-    messages = history + [{'role': 'user', 'content': user}]
-    inp, ch, status = llm.tool_call(system, messages, prompts.turn_tool(sheet, track))
-    if status != 'ok' or not inp:
-        return {'say': [{'role': 'examiner', 'text': 'Please repeat that.'}], 'events': [], 'fired': sorted(fired),
-                'engineLines': [], 'flags': [f'model-{status}'], 'channel': ch}
-    raw_events = _normalize_events(sheet, track, inp.get('events'), t)
+    prior = _candidate_spellings(req.log)
+    # a radio report / hand-off is usually spoken as several short lines: the candidate is reporting, not measuring or treating
+    before = engine.report_chain(_report_lines(prior))
+    last = prior[-1]['t'] if prior else None
+    maybe_report = bool(engine.REPORT_RX.search(engine.asr_fix(req.text))) or (last in before and t - last <= engine.REPORT_GAP_MS)
+    # fast lane: a line that is nothing but a vitals request is answered by the engine alone (instant, no model call)
+    quick = [] if (due or t >= engine.EXAM_MS or engine.REPORT_RX.search(engine.asr_fix(req.text))) else engine.pure_vitals_request(req.text, t, req.events)
+    if quick:
+        inp, ch, status = {'heard': '', 'say': [], 'events': [], 'flags': []}, 'engine', 'ok'
+    else:
+        note = [f'time {fmt_t(t)}']
+        for sc in due:
+            note.append(f'STATE CHANGE "{sc["id"]}" is now in effect; deliver its examinerLineEn now: "{sc.get("examinerLineEn","")}"')
+            fired.add(sc['id'])
+        if t >= engine.EXAM_MS:
+            note.append('TIME IS UP: say only "[Examiner] Time. The scenario is over. Please complete your patient care report." and record events for this final utterance.')
+        if t >= 12 * 60000 and not maybe_report and not any(e['name'].startswith('transport:') for e in req.events):
+            note.append('No transport category recorded yet: if the candidate has not conveyed RTC/non-RTC by action, you may ask "What is your transport category and where are we in your timeline?"')
+        if maybe_report:
+            note.append('the candidate is giving (or has just been giving) a radio report / hand-off: if this line is part of that report, '
+                        'record it as notification or hand-off-report and NOTHING else - no vitals, no drugs; if they have gone back to the '
+                        'patient, record the line normally')
+        rec = _recorded_note(req.events)
+        if rec:
+            note.append('recorded so far: ' + rec)
+        system = prompts.build_system(sheet, track, vset, fired)
+        user = f"[ENGINE] {' | '.join(note)}\n[{fmt_t(t)}] Candidate: {req.text}"
+        alts = [a.strip()[:300] for a in (req.alts or []) if a and a.strip() and a.strip().lower() != req.text.strip().lower()][:3]
+        if alts:
+            user += "\n(the speech recogniser's other guesses for this same line: " + ' / '.join(alts) + ')'
+        try:
+            inp, ch, status = llm.tool_call(system, _history_messages(req.log) + [{'role': 'user', 'content': user}], prompts.turn_tool(sheet, track), fast=True)
+        except RuntimeError:
+            inp, ch, status = None, 'none', 'unavailable'
+        if status != 'ok' or not inp:   # the model failed: the engine still credits what the words plainly say
+            inp = {'heard': '', 'say': [], 'events': [], 'flags': [f'model-{status}']}
+    heard = engine.own_words(req.text, (inp.get('heard') or '').strip()[:600])
+    readings = engine.spellings(req.text, heard)
+    model_ok = not quick and not any(f.startswith('model-') for f in inp.get('flags', []))
+    as_report = next((e.get('type') for e in (inp.get('events') or []) if e.get('type') in ('notification', 'hand-off-report')), False)
+    said_else = bool(quick) or (model_ok and bool(inp.get('events')))   # recorded something that is not a report: the candidate has moved on
+    chain = engine.report_chain(_report_lines(prior, {'t': t, 'text': ' '.join(readings), 'rep': as_report or (False if said_else else None)}))
+    in_report = t in chain
+    raw_events = engine.guard_model_events(_normalize_events(sheet, track, inp.get('events'), t), readings, sheet)
     # the engine's own detectors look only at ACCEPTED history: a model event that merge_events later rejects
     # (bad quote, conditional transport, report line) must not have suppressed the engine's correct one
-    own = engine.keyword_events(req.text, sheet, t, req.events)
-    own += engine.drug_events(req.text, sheet, track, t, own)   # this turn only: a repeat dose is legitimate; merge dedupes
-    own += engine.trigger_events(req.text, sheet, track, t, req.events + own)
-    own += engine.vitals_events(req.text, t, own)   # merge keeps one reading per vital (45 s) whichever source
+    if in_report:   # every line of a report is that report (the line that opened it says which): nothing else is credited from it
+        kind = chain[t]
+        raw_events = [dict(e, name=kind) for e in raw_events if e['name'] in ('notification', 'hand-off-report')][:1]
+        own = [] if raw_events else [{'t': t, 'name': kind, 'eids': [], 'quote': req.text[:120], 'components': ['keyword']}]
+    else:
+        own = list(quick)
+        own += [e for e in engine.detect(readings, sheet, track, t, req.events) if e['name'] not in {q['name'] for q in quick}]
     raw_events += own
-    cand_lines = [{'t': e.get('t', 0), 'text': e.get('text', '')} for e in req.log if e.get('role') == 'candidate'] + [{'t': t, 'text': req.text}]
-    events, vital_events = engine.merge_events(req.events, raw_events, cand_lines, t, strict=engine.bad_act_names(sheet))
-    say = _strip_vital_numbers([s for s in inp.get('say', []) if s.get('text') and not _filler(s)], vital_events)
-    if vital_events:   # a pulse/BP/resp check is a defined assessment: the manual says give the value, not "what are you assessing?"
+    cand_lines = [{'t': c['t'], 'text': r} for c in prior for r in c['readings']] + [{'t': t, 'text': r} for r in readings + [req.text]]
+    respeak = []
+    events, vital_events = engine.merge_events(req.events, raw_events, cand_lines, t, strict=engine.bad_act_names(sheet), respeak=respeak)
+    asked = vital_events + respeak   # a vital asked again within the same minute is one measurement, but the question is still answered
+    say = _strip_vital_lines([s for s in inp.get('say', []) if s.get('text') and not _filler(s)], asked)
+    if not due:   # the examiner never tells the candidate a dose: that is the candidate's knowledge to show
+        say = [s for s in say if not (s['role'] == 'examiner' and re.search(engine.DOSE, s['text'].lower()))]
+    if t < engine.EXAM_MS:   # only the clock ends the scenario (the browser announces it at 40:00); the model has been seen to say it early
+        say = [s for s in say if not re.search(r'scenario is over|time is up|complete your patient care report', s['text'], re.I)]
+    if asked:   # a pulse/BP/resp check is a defined assessment: the manual says give the value, not "what are you assessing?"
         say = [s for s in say if not (s['role'] == 'examiner' and CLARIFY.search(s['text']))]
     # engine speaks the vitals, only what was measured, from the unlocked set (re-evaluated with the new events)
     vset_now = engine.current_vitals_set(sheet, req.events + events, t, fired)
-    for v in vital_events:
+    for v in asked:
         line = engine.format_vital(vset_now, v['name'], v.get('components'))
-        if line:
+        if line and line not in engine_lines:
             engine_lines.append(line)
+    if not say and not engine_lines and not events and any(f.startswith('model-') for f in inp.get('flags', [])):
+        say = [{'role': 'examiner', 'text': 'Sorry, say that again?'}]
     for sc in due:   # a fired state change is part of the record (e.g. ROSC starts the packaging clock)
-        events.append({'t': t, 'name': 'state:' + sc['id'], 'eids': [], 'quote': '', 'components': ['state']})
+        if sc['id'] in fired:
+            events.append({'t': t, 'name': 'state:' + sc['id'], 'eids': [], 'quote': '', 'components': ['state']})
     return {'say': say, 'events': events, 'fired': sorted(fired), 'engineLines': engine_lines,
-            'flags': [f for f in inp.get('flags', []) if f][:5], 'channel': ch}
+            'flags': [f for f in inp.get('flags', []) if f][:5], 'channel': ch,
+            'heard': heard if engine._norm(heard) != engine._norm(req.text) else '', 'credited': _labels(events, sheet)}
+
+
+def _transcript(log):
+    out = []
+    for e in log:
+        txt = e.get('text', '')
+        if e.get('role') == 'candidate' and e.get('und') and engine._norm(e['und']) != engine._norm(txt):
+            txt += f" (understood as: {e['und']})"
+        out.append(f"[{fmt_t(e.get('t', 0))}] {e.get('role', '').capitalize()}: {txt}")
+    return '\n'.join(out)
 
 
 @app.post('/api/examiner/finish')
@@ -252,25 +359,49 @@ def finish(req: FinishReq):
     sheet = engine.load_sheet(req.scenarioId)
     track = req.track
     end_ms = min(req.endMs, engine.EXAM_MS)
+    transcript = _transcript(req.log)
     # pass 1: engine-only form to know which items are already at their top weight
     pre = engine.score(sheet, track, req.events, end_ms)
     already_top = {r['itemId'] for r in pre['rows'] if r['weight'] >= engine.items().get(r['itemId'], {'weights': [r['weight']]})['weights'][0]}
-    transcript = '\n'.join(f"[{fmt_t(e.get('t', 0))}] {e.get('role','').capitalize()}: {e.get('text','')}" for e in req.log)
     pcr_submitted = any((v or '').strip() for v in req.pcr.values()) if req.pcr else False
-    user = ('TRANSCRIPT:\n' + transcript[-60000:] + '\n\nSUBMITTED PCR:\n' + json.dumps(req.pcr, ensure_ascii=False, indent=1)
-            + '\n\nENGINE DEDUCTIONS ALREADY MADE (do not duplicate):\n' + json.dumps([{k: r[k] for k in ('itemId', 'weight', 'errorEn')} for r in pre['rows']], ensure_ascii=False)
-            + '\n\nQUALITY_CATALOGUE:\n' + json.dumps(prompts.quality_catalogue(already_top), ensure_ascii=False))
-    inp, ch, status = llm.tool_call(prompts.build_finish_system(sheet, track), [{'role': 'user', 'content': user}], prompts.finish_tool(),
-                                    model=llm.FINISH_MODEL, max_tokens=4000)
+    targets = engine.audit_targets(sheet, track, req.events)
+
+    def run_audit():   # re-read the whole call: credit what the live turns missed, drop what did not happen
+        try:
+            return llm.tool_call(prompts.AUDIT_SYSTEM, [{'role': 'user', 'content': prompts.build_audit_user(sheet, track, targets, transcript[-80000:])}],
+                                 prompts.audit_tool(sheet, targets), model=llm.FINISH_MODEL, max_tokens=6000)
+        except Exception as e:
+            return None, 'none', f'error: {type(e).__name__}'
+
+    said = engine.reports_by_kind([{'t': e.get('t', 0), 'text': e.get('und') or engine.asr_fix(e.get('text', '')), 'rep': engine.read_as_report(e)}
+                                   for e in req.log if e.get('role') == 'candidate'])
+
+    def run_closing():
+        user = ('TRANSCRIPT:\n' + transcript[-60000:]
+                + '\n\nTHE REPORTS, EACH PUT TOGETHER FROM ALL THE LINES IT WAS SPOKEN IN (judge what is missing on these):'
+                + '\nRADIO NOTIFICATION: ' + (said.get('notification', {}).get('text') or '(none found by the engine - check the transcript)')
+                + '\nHAND-OFF AT THE HOSPITAL: ' + (said.get('hand-off-report', {}).get('text') or '(none found by the engine - check the transcript)')
+                + '\n\nSUBMITTED PCR:\n' + json.dumps(req.pcr, ensure_ascii=False, indent=1)
+                + '\n\nENGINE DEDUCTIONS ALREADY MADE (do not duplicate):\n' + json.dumps([{k: r[k] for k in ('itemId', 'weight', 'errorEn')} for r in pre['rows']], ensure_ascii=False)
+                + '\n\nQUALITY_CATALOGUE:\n' + json.dumps(prompts.quality_catalogue(already_top), ensure_ascii=False))
+        return llm.tool_call(prompts.build_finish_system(sheet, track), [{'role': 'user', 'content': user}], prompts.finish_tool(),
+                             model=llm.FINISH_MODEL, max_tokens=4000)
+
+    with concurrent.futures.ThreadPoolExecutor(max_workers=2) as pool:
+        f_audit, f_closing = pool.submit(run_audit), pool.submit(run_closing)
+        audit, _, audit_status = f_audit.result()
+        inp, ch, status = f_closing.result()
+    events, notes = engine.apply_audit(sheet, track, req.events, audit if audit_status == 'ok' else None, _candidate_spellings(req.log))
     closing, quality = engine.finalize_closing(inp if status == 'ok' else None, sheet, req.log, pcr_submitted)
-    form = engine.score(sheet, track, req.events, end_ms, closing=closing, quality=quality)
+    form = engine.score(sheet, track, events, end_ms, closing=closing, quality=quality)
     # feedback
     fb_user = ('GRADING FORM:\n' + json.dumps({k: form[k] for k in ('score', 'pass', 'autofail', 'rows', 'vitalsSets', 'transport')}, ensure_ascii=False, indent=1)
                + '\n\nTRANSCRIPT (for wording the debrief):\n' + transcript[-30000:])
     fb, ch2, st2 = llm.tool_call(prompts.build_feedback_system(), [{'role': 'user', 'content': fb_user}], prompts.feedback_tool(),
                                  model=llm.FINISH_MODEL, max_tokens=3000)
     feedback = fb if (st2 == 'ok' and fb) else {'examinerFeedbackEn': 'Feedback unavailable.', 'coachDebriefEn': '', 'coachDebriefZh': ''}
-    return {'form': form, 'closing': closing, 'feedback': feedback, 'channel': ch, 'finishStatus': status}
+    return {'form': form, 'closing': closing, 'feedback': feedback, 'channel': ch, 'finishStatus': status,
+            'audit': {'status': audit_status, 'notes': notes}, 'events': events}
 
 
 # ---------------------------------------------------------------- neural voices

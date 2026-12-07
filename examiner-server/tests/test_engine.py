@@ -204,10 +204,12 @@ def test_reassessment_in_same_utterance_as_move_counts():
 def test_quality_veto_drops_refuted_picks():
     q = [{'itemId': 'skill-drug-admin', 'weight': 10, 'errorEn': 'Does not verbalize they would prime the S/L spray prior to use', 'quote': 'priming', 't': 1},
          {'itemId': 'pulse', 'weight': 3, 'errorEn': 'Consistently fails to verbalize strength and/or rhythm two or more times', 'quote': 'pulse 96', 't': 2}]
-    kept = engine.veto_quality(q, "I'm priming the nitro spray. Pulse 96.")
-    assert [x['itemId'] for x in kept] == ['pulse']
-    kept2 = engine.veto_quality(q, "Pulse 96, strong and regular. Nitro spray, one spray.")
-    assert [x['itemId'] for x in kept2] == ['skill-drug-admin']
+    # since 2026-12 neither kind of pick survives: "does not ..." is an omission claim (settled by the event record and the
+    # end-of-station audit), and vital signs belong to the engine
+    assert engine.veto_quality(q, "I'm priming the nitro spray. Pulse 96.") == []
+    assert engine.veto_quality(q, "Pulse 96, strong and regular. Nitro spray, one spray.") == []
+    wrong = [{'itemId': 'oxygen', 'weight': 5, 'errorEn': 'Oxygen is applied but with an incorrect flow rate for the device', 'quote': 'nasal cannula at 15 litres', 't': 3}]
+    assert [x['itemId'] for x in engine.veto_quality(wrong, 'Putting him on a nasal cannula at 15 litres per minute.')] == ['oxygen']
 
 
 def test_rule_row_beats_presence_row_on_a_tie():
@@ -240,7 +242,7 @@ def test_finalize_closing_vets_the_model():
     closing, quality = engine.finalize_closing(inp, sheet, log, True)
     assert closing['notification']['missing'] == []                      # vitals present in the radio report; moi not applicable
     assert closing['handoff']['missing'] == []                           # meds/allergies present; age/sex found in the adjacent radio line; moi n/a
-    assert [q['itemId'] for q in quality] == ['pulse']                   # the priming pick is refuted by the candidate's words
+    assert quality == []                                                 # an omission claim / a vitals pick is never a model judgement
     assert closing['pcr']['submitted'] is True
 
 
@@ -287,8 +289,10 @@ def test_quality_picks_filtered():
          {'itemId': 'protocols', 'weight': 100, 'errorEn': 'z', 'quote': 'Pulse 120', 't': 3},
          {'itemId': 'pulse', 'weight': 3, 'errorEn': 'Consistently fails to verbalize strength and/or rhythm two or more times', 'quote': '[00:30] Candidate: Pulse 120. Pulse 118.', 't': 4},
          {'itemId': 'pulse', 'weight': 3, 'errorEn': 'Consistently fails to verbalize strength and/or rhythm two or more times', 'quote': 'words the candidate never said at all', 't': 5}]
+    q += [{'itemId': 'history-of-cc', 'weight': 5, 'errorEn': 'Obtains an incorrect Hx C/C for the patient', 'quote': '[00:30] Candidate: Pulse 120. Pulse 118.', 't': 6},
+          {'itemId': 'history-of-cc', 'weight': 5, 'errorEn': 'Obtains an incorrect Hx C/C for the patient', 'quote': 'words the candidate never said at all', 't': 7}]
     kept = engine.veto_quality(q, cand)
-    assert [(x['itemId'], x['t']) for x in kept] == [('pulse', 4)]
+    assert [(x['itemId'], x['t']) for x in kept] == [('history-of-cc', 6)]   # own words, not an omission claim, not a vital, not engine-owned
 
 
 def test_late_entonox_is_100_at_every_level():
@@ -529,4 +533,183 @@ def test_explicit_vitals_statements_are_recorded_by_the_engine():
 def test_prime_spray_pick_needs_nitro_not_nitrous():
     pick = [{'itemId': 'skill-drug-admin', 'weight': 10, 'errorEn': 'Does not verbalize they would prime the S/L spray prior to use', 'quote': 'Giving Entonox, nitrous oxide'}]
     assert engine.veto_quality(pick, 'Giving Entonox, nitrous oxide 50:50, self-administered.') == []
-    assert engine.veto_quality(pick, 'Giving Entonox, nitrous oxide. Nitro 0.4 mg spray under the tongue.') != []
+    assert engine.veto_quality(pick, 'Giving Entonox, nitrous oxide. Nitro 0.4 mg spray under the tongue.') == []   # an omission: the audit's call, not a pick
+
+
+# ---------------------------------------------------------------- spoken candidates (2026-12): speech recognition, fragments
+VOICE_SHEET = {
+    'id': 'v', 'titleEn': 'V', 'type': 'medical', 'priority': 'rtc', 'vitalsSets': [{'set': 1, 'unlock': {'always': True}}],
+    'majorMoves': ['lift-to-cot', 'load'],
+    'expected': [{'eid': 'E01', 'itemId': 'airway', 'weight': 100, 'licence': 'both', 'phase': 'primary', 'actionEn': 'Assess airway', 'triggers': []},
+                 {'eid': 'E02', 'itemId': 'circulation', 'weight': 100, 'licence': 'both', 'phase': 'primary', 'actionEn': 'Radial pulse', 'triggers': []},
+                 {'eid': 'E03', 'itemId': 'delicate-spine', 'weight': 5, 'licence': 'both', 'phase': 'primary', 'actionEn': 'C-spine not indicated', 'triggers': []},
+                 {'eid': 'E04', 'itemId': 'pe-back', 'weight': 5, 'licence': 'both', 'phase': 'exam', 'actionEn': 'Back exam', 'triggers': []},
+                 {'eid': 'E05', 'itemId': 'protocols', 'weight': 100, 'licence': 'both', 'phase': 'interventions', 'actionEn': 'Administer ASA', 'triggers': []}],
+    'drugs': [{'key': 'asa', 'namesEn': ['ASA', 'aspirin']}, {'key': 'nitroglycerin', 'namesEn': ['nitro', 'nitroglycerin', 'nitro spray']}],
+    'specialEvents': [{'key': 'nitro-spray-not-primed', 'descriptionEn': 'spray not primed'}, {'key': 'patient-walks', 'descriptionEn': 'walks'},
+                      {'key': 'pde5-screened', 'descriptionEn': 'asked about Viagra'}],
+    'protocolRules': [
+        {'id': 'prime', 'check': 'absent', 'event': 'nitro-spray-not-primed', 'deduct': {'itemId': 'skill-drug-admin', 'weight': 10, 'errorEn': 'x'}},
+        {'id': 'walk', 'check': 'absent', 'event': 'patient-walks', 'deduct': {'itemId': 'overall-patient-care', 'weight': 100, 'errorEn': 'x'}},
+        {'id': 'pde5', 'check': 'before_each', 'event': 'drug:nitroglycerin', 'requires': 'pde5-screened', 'deduct': {'itemId': 'protocols', 'weight': 100, 'errorEn': 'x'}},
+        {'id': 'asa', 'check': 'present', 'event': 'drug:asa', 'deduct': {'itemId': 'protocols', 'weight': 100, 'errorEn': 'x'}}],
+}
+
+
+def test_speech_recognition_mistakes_are_put_right():
+    f = engine.asr_fix
+    assert f('no sea spine because is medical') == 'no c-spine because is medical'
+    assert f('i check his radio pulse') == 'i check his radial pulse'
+    assert f('i give a s a 160 milligram') == 'i give ASA 160 milligram'
+    assert 'nitroglycerin' in f('i give nitro glistening under the tongue')
+    assert f('what is his oxygen saturation') == 'what is his SpO2'
+    assert f('i give him and tonox') == 'i give him Entonox'
+    assert f("people's are equal and reactive").startswith('pupils')
+    for same in ['as a paramedic i check him', "he's alert and talks to me", 'the people in the room', 'he has palpitations']:
+        assert f(same) == same, same                      # ordinary English is left alone
+    k = lambda s: {e['name'] for e in engine.detect(engine.spellings(s), engine.load_sheet('md-02'), 'pcp', M, [])}
+    assert 'notification' not in k('i check his radio pulse')   # "radio pulse" is a radial pulse, not a radio call
+    assert 'delicate-spine' in k('no sea spine because is medical')
+    assert 'move:lift-to-cot' in k('now he is on the stretcher')
+
+
+def test_a_line_that_only_asks_for_vitals_needs_no_model():
+    p = lambda s: [(e['name'], e['components']) for e in engine.pure_vitals_request(s, M, [])]
+    assert p('pulse') == [('pulse', ['rate'])]
+    assert p('pulse rate rhythm and strength') == [('pulse', ['rate', 'rhythm', 'strength'])]
+    assert p('recheck the blood pressure') == [('blood-pressure', [])]
+    assert [n for n, _ in p('second set of vitals blood pressure pulse respiration and spo2')] == ['blood-pressure', 'pulse', 'respirations', 'pulse-oximetry']
+    assert [n for n, _ in p('actually wait what is his oxygen saturation')] == ['pulse-oximetry']
+    assert [n for n, _ in p('temperature and blood sugar')] == ['temperature', 'blood-glucose']
+    assert [n for n, _ in p('baseline vitals')] == ['blood-pressure', 'pulse', 'respirations']
+    for other in ['blood pressure 148 over 92 pulse 96', 'do you have high blood pressure', 'recheck the blood pressure before the next dose',
+                  'is it strong and regular', 'what is his skin', 'after that i will take the vitals', 'pulse is weak so he is in shock']:
+        assert p(other) == [], other
+
+
+def test_unmeasured_vitals_read_normal():
+    v = {'set': 1, 'bgl': None, 'temp': None}
+    assert engine.format_vital(v, 'blood-glucose', []) == 'Blood sugar is 5.6 mmol/L.'
+    assert engine.format_vital(v, 'temperature', []) == 'Temp is 36.8 C.'
+    assert engine.format_vital({'bgl': '1.8 mmol/L'}, 'blood-glucose', []) == 'Blood sugar is 1.8 mmol/L.'
+
+
+def test_a_stated_value_is_not_a_measurement():
+    assert engine.states_value('pulse', 'pulse 96') and engine.states_value('blood-pressure', 'blood pressure is 148 over 92')
+    assert not engine.states_value('blood-pressure', 'his blood pressure is over 110') and not engine.states_value('pulse', 'check the pulse')
+    assert engine.vitals_events('Checking: pulse 96 and resps 22.', M, []) == []
+    g = engine.guard_model_events([{'name': 'pulse', 'eids': [], 'quote': 'pulse 96', 'components': []}], ['first vitals 148 over 92 pulse 96'], VOICE_SHEET)
+    assert g == []
+
+
+def test_a_vital_asked_again_is_answered_but_counted_once():
+    existing = [{'t': 100000, 'name': 'pulse', 'eids': [], 'quote': 'pulse', 'components': ['rate']}]
+    again, respeak = [{'name': 'pulse', 'eids': [], 'quote': 'is it strong and regular', 'components': ['rhythm', 'strength']}], []
+    out, fresh = engine.merge_events(existing, again, [{'t': 110000, 'text': 'is it strong and regular'}], 110000, respeak=respeak)
+    assert out == [] and fresh == [] and [e['name'] for e in respeak] == ['pulse']
+    assert engine.format_vital({'pulse': {'rate': 96, 'rhythm': 'regular', 'strength': 'normal'}}, 'pulse', respeak[0]['components']) == 'Pulse is 96, regular and normal strength.'
+
+
+def test_a_drug_is_credited_only_when_the_line_gives_it():
+    asa, ntg = VOICE_SHEET['drugs']
+    yes = lambda s, d: engine.drug_evidence(engine.spellings(s), d)
+    assert yes('i give a s a 160 milligram chew it', asa) and yes('here sir chew these two aspirin', asa) and yes('i am going to give him aspirin now', asa)
+    assert yes('i give nitro glistening 0.4 milligram under the tongue one spray', ntg) and yes('second nitro 0.4 milligram sublingual', ntg)
+    assert not yes('any bleeding or ulcer', asa)
+    assert not yes('okay i want to give asa do you have any allergy to aspirin', asa)
+    assert not yes('now nitro his blood pressure is over 110 and heart rate is between 50 and 150 and no viagra', ntg)
+    assert not yes('nitro is contraindicated because of viagra', ntg) and not yes('i already gave him nitro', ntg)
+    model = [{'name': 'drug:asa', 'eids': [], 'quote': 'any bleeding or ulcer', 'components': []},
+             {'name': 'nitro-spray-not-primed', 'eids': [], 'quote': 'now nitro', 'components': []},
+             {'name': 'patient-walks', 'eids': [], 'quote': 'walk to the stairs', 'components': []}]
+    kept = engine.guard_model_events(model, ['any bleeding or ulcer'], VOICE_SHEET)
+    assert [e['name'] for e in kept] == ['patient-walks']    # a question gives no drug; an omission is never judged from one line
+
+
+def test_a_report_spoken_in_several_lines_is_one_report():
+    cand = [{'t': 500000, 'text': 'recheck the blood pressure'},
+            {'t': 560000, 'text': 'i call the hospital this is ambulance 12 we are coming with 62 year old male chest pain'},
+            {'t': 575000, 'text': 'blood pressure 148 over 92 pulse 96 we gave asa and two nitro eta 10 minutes'},
+            {'t': 600000, 'text': 'second set of vitals blood pressure pulse respiration and spo2'},
+            {'t': 720000, 'text': 'we arrive at the hospital i give my report this is 62 year old male chest pain started at 6 15'},
+            {'t': 740000, 'text': 'history of high blood pressure he takes amlodipine no allergies'},
+            {'t': 760000, 'text': 'first vitals 148 over 92 pulse 96 resps 22 now 122 over 78 we gave asa 160 and nitro two times'},
+            {'t': 800000, 'text': 'sir how is your pain now'}]
+    assert sorted(engine.report_chain(cand)) == [560000, 575000, 720000, 740000, 760000]
+    whole = engine.report_text(cand, 720000)
+    assert 'amlodipine' in whole and '122 over 78' in whole
+    assert engine.closing_sanity(['initialVitals', 'finalVitals', 'treatments', 'meds', 'allergies', 'findings'], whole) == ['findings']
+
+
+def test_audit_credits_what_was_missed_and_removes_what_did_not_happen():
+    cand = [{'t': 60000, 'readings': ['ear way is clear', 'Airway is clear.']},
+            {'t': 90000, 'readings': ['any pain in your back']},
+            {'t': 300000, 'readings': ['any bleeding or ulcer']},
+            {'t': 310000, 'readings': ['chew this essay 160 milligram', 'chew this ASA 160 milligram']},
+            {'t': 400000, 'readings': ['i prime the spray']},
+            {'t': 405000, 'readings': ['one spray night row under tongue', 'one spray nitroglycerin under tongue']},
+            {'t': 500000, 'readings': ['on the stretcher now']}]
+    live = [{'t': 300000, 'name': 'drug:asa', 'eids': [], 'quote': 'any bleeding or ulcer', 'components': []},      # wrongly credited on a question
+            {'t': 405000, 'name': 'nitro-spray-not-primed', 'eids': [], 'quote': 'one spray', 'components': []}]
+    targets = engine.audit_targets(VOICE_SHEET, 'pcp', live)
+    assert {m['eid'] for m in targets['missing']} == {'E01', 'E02', 'E03', 'E04', 'E05'}
+    assert {s['key'] for s in targets['specials']} == {'nitro-spray-not-primed', 'patient-walks', 'pde5-screened'}
+    audit = {'credits': [{'eid': 'E01', 't': 60, 'quote': 'ear way is clear'}, {'eid': 'E04', 't': 90, 'quote': 'any pain in your back'},
+                         {'eid': 'E02', 't': 200, 'quote': 'the examiner said the pulse is 96'}],          # no such candidate line: ignored
+             'drugs': [{'key': 'asa', 't': 310, 'quote': 'chew this essay 160 milligram'}, {'key': 'nitroglycerin', 't': 405, 'quote': 'one spray night row under tongue'},
+                       {'key': 'asa', 't': 300, 'quote': 'any bleeding or ulcer'}],                         # a question is not a dose: ignored
+             'specials': [{'key': 'nitro-spray-not-primed', 'happened': False, 't': 405, 'quote': ''},
+                          {'key': 'patient-walks', 'happened': False, 't': 0, 'quote': ''}],
+             'moves': [{'key': 'lift-to-cot', 't': 500, 'quote': 'on the stretcher now'}],
+             'transport': {'category': 'rtc', 't': 0, 'quote': 'nothing like this was said'}}
+    events, notes = engine.apply_audit(VOICE_SHEET, 'pcp', live, audit, cand)
+    names = [(e['t'], e['name']) for e in events]
+    assert (60000, 'airway') in names and (90000, 'pe-back') in names and (500000, 'move:lift-to-cot') in names
+    assert [x for x in names if x[1] == 'drug:asa'] == [(310000, 'drug:asa')]            # moved to the line that gave it
+    assert (405000, 'drug:nitroglycerin') in names
+    assert not any(n == 'nitro-spray-not-primed' for _, n in names)                      # she primed it one line earlier
+    assert not any(n == 'circulation' for _, n in names) and not any(n.startswith('transport:') for _, n in names)
+    assert {n['kind'] for n in notes} == {'credited', 'removed'}
+    assert engine.apply_audit(VOICE_SHEET, 'pcp', live, None, cand) == (live, [])        # no audit: the record is left as it was
+
+
+def test_a_misheard_radial_pulse_never_opens_a_report():
+    said = lambda s: engine.asr_fix(s)
+    cand = [{'t': 98000, 'text': said('radio pause rate rhythm strength')},
+            {'t': 108000, 'text': said('rapid buddy survey i expose the thigh and hold the leg')},
+            {'t': 120000, 'text': 'check foot pulse sensation and movement'}]
+    assert engine.report_chain(cand) == {}
+    assert not engine.REPORT_RX.search('radio pulse is strong') and engine.REPORT_RX.search('radio hospital') and engine.REPORT_RX.search('Radio to the hospital: this is unit 4')
+
+
+def test_the_live_examiner_decides_which_lines_continue_a_report():
+    lines = [{'t': 620000, 'text': 'radio hospital', 'rep': 'notification'},
+             {'t': 626000, 'text': '62 year old man chest pain from 6 15', 'rep': 'notification'},
+             {'t': 634000, 'text': 'pain go to left arm and jaw', 'rep': 'hand-off-report'},     # mislabelled kind: still the same radio report
+             {'t': 642000, 'text': 'keep him sitting', 'rep': False},                              # back to the patient
+             {'t': 650000, 'text': 'we give ASA and two nitro', 'rep': False}]
+    assert engine.report_chain(lines) == {620000: 'notification', 626000: 'notification', 634000: 'notification'}
+    started_by_examiner = [{'t': 10000, 'text': 'hospital 62 year old man with chest pain', 'rep': 'notification'},
+                           {'t': 16000, 'text': 'vitals 148 over 92', 'rep': 'notification'}]
+    assert sorted(engine.report_chain(started_by_examiner)) == [10000, 16000]
+    assert engine.read_as_report({'got': ['airway']}) is False and engine.read_as_report({}) is None and engine.read_as_report({'got': ['hand-off-report']}) == 'hand-off-report'
+
+
+def test_a_drug_the_examiner_says_was_given_needs_the_drug_named_not_a_fixed_verb():
+    ent = {'key': 'entonox', 'namesEn': ['Entonox', 'nitrous']}
+    asa, ntg = VOICE_SHEET['drugs']
+    said = lambda s: engine.spellings(s)
+    assert engine.drug_evidence(said('you hold the mask yourself and breathe the and tonox'), ent)                 # the engine sees it on its own
+    assert not engine.drug_evidence(said('and tonox for the pain'), ent) and engine.drug_evidence(said('and tonox for the pain'), ent, trusted=True)
+    for line, drug in [('any bleeding or ulcer', asa), ('now nitro his blood pressure is over 110 and heart rate is between 50 and 150 and no viagra', ntg),
+                       ('we give tylenol 1000 advil 400 and and tonox traction splint and cold pack', ent), ('i already gave him nitro', ntg)]:
+        assert not engine.drug_evidence(said(line), drug, trusted=True), line    # a question, the checks read aloud, a report, a look back: never a dose
+
+
+def test_a_pcr_mismatch_with_the_same_figures_on_both_sides_is_dropped():
+    assert engine.same_figures('treatments: PCR says nitro given at 09:30 and 13:30 vs nitro was given around 09:30 and 13:30')
+    assert not engine.same_figures('vitals: PCR shows BP at 10:00 as 122/78 vs transcript shows 148/92 at 10:00')
+    assert not engine.same_figures('allergies: PCR says penicillin vs patient said no allergies')
+    s, e, closing = perfect()
+    closing['pcr'] = {'submitted': True, 'missingFields': [], 'mismatches': ['treatments: PCR says nitro given at 09:30 and 13:30 vs nitro was given around 09:30 and 13:30']}
+    assert not [r for r in engine.score(s, 'pcp', e, 21 * M, closing=closing)['rows'] if r['itemId'] == 'documentation']

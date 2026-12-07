@@ -1,7 +1,7 @@
 // Written exam engine: practice mode + blueprint-weighted mock + wrongbook
-import { S, save, bi, t, esc, loadJSON, loadBank, nav, ico, TOPIC_GROUPS, topicGroup, groupLabel } from './app.js?v=96';
-import { aetUnlocked, aetGate } from './aetclass.js?v=96';
-import { two, one, mini, stk, ARROW } from './home.js?v=96';
+import { S, save, bi, t, esc, loadJSON, loadBank, nav, ico, TOPIC_GROUPS, topicGroup, groupLabel } from './app.js?v=97';
+import { aetUnlocked, aetGate } from './aetclass.js?v=97';
+import { two, one, mini, stk, ARROW } from './home.js?v=97';
 
 let session = null; // current exam session (mock or practice)
 

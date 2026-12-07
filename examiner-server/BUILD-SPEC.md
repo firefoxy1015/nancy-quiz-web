@@ -265,3 +265,41 @@ python examiner-server/tools/build_skeleton.py <id>        # 骨架
 - 本地提交记录：`git log --oneline` 看 `LOCAL ONLY` 标记的提交。
 - 临时文件：`C:\Users\Firefoxy\AppData\Local\Temp\claude\D--Claude\<session>\scratchpad\`（E2E 输出、补丁脚本）。
 - 用户记忆文件：`C:\Users\Firefoxy\.claude\projects\D--Claude\memory\nancy-quiz-web-project.md`、`astro-llm-channel.md`（cc-vibe 实测脾气）。
+
+---
+
+## 14. 2026-12-07 语音考生大修（她的投诉：「听不懂、语音打字错、乱说话、明明做了却扣分」）
+
+**先用脚本复现再改**：`tools/e2e_voice.py`（三套脚本：`md-02-voice` 轻口音、`md-02-heavy` 重口音且全流程做对、`tr-08-heavy` 创伤）。脚本里的话就是手机语音识别实际交出来的样子：没标点、医学词听错、一句话切成几段。**以后改考官，先跑这三套。** 用法：`python tools/e2e_voice.py md-02-heavy --pace 5`（`--pace` 是每句间隔秒数，模拟真人节奏）。
+
+**实测到的根因（都已修）：**
+
+| 现象 | 根因 | 修法 |
+|---|---|---|
+| 说了的话没被听到 | 她每停顿 1.7 秒，麦克风就关掉，等考官回复（3–15 秒）+ 念完才重开。这期间说的全丢 | 前端：麦克风在考官「想」的时候一直开着，说的话进队列，上一句答完后合并发出；只有考官出声时才关麦（`conv.queue` / `pump()` / `waitForPause()`） |
+| 追问同一个体征没反应（"is it strong and regular"） | 45 秒内同一体征去重，连回答也一起丢了 | `merge_events(..., respeak=)`：不重复记，但照样回答 |
+| 问了一句禁忌症就被记成「已给药」，真给药那句反而没记；念核对项被记成「没 prime」 | 模型一句一句判，片段里看不到全貌 | `guard_model_events`：给药必须本句有给药动词/剂量且不是问句；「没做某事」类的特殊事件（key 含 not/without/left…）比赛中不收 |
+| 交接报告分几句说，被判「缺初始体征/用药/过敏…」 | 收尾模型只看了第一句 | `report_chain` / `reports_by_kind`：把一份报告的所有句子拼起来再判；她明明说了的要素由 `closing_sanity` 兜底；模型说「没交接」但记录里有，按有算。**报告从哪句开始**只认明确的词（radio hospital / hand over / my report…）；**后面哪几句还算报告**由比赛中的模型逐句判断（每句的 `got` 里有 notification / hand-off-report 就是），模型没表态才用关键词兜底 |
+| "radial pulse" 听成 "radio pause"，被当成电台通报开头，后面几句全没记分 | 关键词 `radio` 太宽 | `REPORT_RX` 里 radio 后面跟 pulse/pause 等不算；`asr_fix` 先把它改回 radial pulse；报告判断只看修正后的文字，不看麦克风原文 |
+| "you hold the mask and breathe the Entonox" 没算给药 → 判 100% 不及格 | 给药只认固定动词表 | `drug_evidence(..., trusted=True)`：模型（比赛中或整场复核）说给了，这句又点了药名、不是问句/拒绝/报告/念核对项，就算给；引擎自己判才要求动词或剂量 |
+| 交接时念到 "pulse 96"，考官又报一遍脉搏 | 报告里的数值被当成测量 | 报告链里的句子不测体征、不记给药；`states_value` |
+| 考官说 "There's no temperature in this scenario" | 剧本没写的体征 | 没写就给正常值（36.8 C / 5.6 mmol/L） |
+| 病人对是非题答 "I don't know"；考官反复 "What are you assessing?"；同一句话说两遍；说出剂量；没到时间说 "Time. The scenario is over." | 提示词 + 模型随机性 | 新提示词（`prompts.EXAMINER_RULES`）+ 服务器硬过滤：考官的话里有剂量 → 删；没到 40 分钟说结束 → 删；引擎已报的体征模型再说 → 删 |
+| 收尾模型乱挑「质量扣分」（如她测了 BP 却判「没测 BP」） | 模型凭印象 | `veto_quality`：凡是「没做 / 没说」类的条目、体征类条目一律不收，最多 2 条 |
+
+**新增的一道保险——整场复核（`/finish` 里的 audit）**：打分前把整场对话交给模型从头再读一遍（`prompts.AUDIT_SYSTEM`），输出：漏记的动作（带原话）、真正给药的时刻、特殊事件到底有没有发生、漏记的搬运、转运分级。`engine.apply_audit` 逐条核对「这句话她确实说过」才采纳，然后才打分。结果随 `/finish` 返回 `audit.notes`，前端在成绩页显示「整场复核：补记 / 撤销」。
+
+**语音识别纠错**：模型每句返回 `heard`（它读成了什么），引擎的关键词检测同时跑「原文修正版（`asr_fix` 词表）」和 `heard` 两份；`own_words` 防止 `heard` 把前几句也带进来。前端把 `heard` 存在这句话的 `und` 字段里随 log 发回。
+
+**速度（2026-12-07 实测）**：
+- 中转线路**按 key 限速**：备用 key 连续答约 20 句后，之后每句排队 10–50 秒，要歇几分钟才恢复；主 key 同时不受影响（实测连续 80 句都是 3 秒）。和提示词大小、模型（Opus/Sonnet）无关。
+- `llm.py`：两把 key 轮流；哪把超过 7 秒就歇 150 秒（连续慢则翻倍，最多 15 分钟）；一句等了 5 秒还没回，同时问另一把，谁先回用谁。
+- 只问体征的句子（"pulse"、"b p again"、"second set of vitals…"）引擎直接回答，不调模型（`pure_vitals_request`）。
+- 每句发给模型的内容从约 37k 字符减到约 21k（不再带 60 条 expected 的全表，只带场景专属的 checklist；历史只带最近 40 行）。
+
+**前端新增**：每句话下面显示「考官听成：…」和「✓ 记到了什么」（练习用，可关；模考里不显示）。真考官不会给这个，但她的核心痛点是「不知道它到底记没记」。
+
+**没做的**：服务器端语音识别（中转没有语音模型；浏览器识别 + 模型纠错目前够用）；病史问答走引擎直答（现在仍走模型，3 秒）。
+
+**已知取舍**：md-02 的状态变化 `bp-drops-after-unchecked-nitro` 靠特殊事件 `nitro-without-bp-check` 触发，这是「没做某事」类事件，比赛中不再收，所以这段剧情（没测 BP 就给硝酸甘油 → 病人头晕、BP 掉到 96/60）现场不会再演；扣分不受影响（规则 `bp-before-each-nitro` 由引擎按时间戳判）。全库 46 张剧本只有这一处依赖这类事件。
+**没重跑的**：`e2e_synthetic.py` 全量（46 场 × 两级别，约 2000 次调用，会打满日额度）这次没跑；只跑了 md-02 两套基准（规范 97 分通过 / 故意犯错 51 分不及格）和三套语音脚本。下次有额度时抽几场跑一下。

@@ -1,124 +1,151 @@
 # -*- coding: utf-8 -*-
-"""System prompt and tool schemas for the examiner bot.
+"""System prompts and tool schemas for the examiner bot.
 
 Design rule: the model runs the simulation and reports events; it never scores,
 never states vital-sign values (the engine does), never states the clock.
+
+The candidate is a second-language speaker talking through a phone's speech recognition, in short bursts.
+Everything here is written for that: the live prompt repairs what was heard and answers what was meant, and an
+audit at the end of the station re-reads the whole call so that nothing done is left uncredited and nothing
+that did not happen is charged.
 """
 import json
-from engine import items
+from engine import items, applicable_expected, OMISSION_KEY_RX
 
 RUBRIC_IDS = sorted(items().keys())
 
-EXAMINER_RULES = """You are operating the simulation layer of a British Columbia EMALB practical licensing examination.
-There are three voices you produce, each as a separate line: [Examiner], [Patient], [Partner].
-You reply ONLY by calling the examiner_turn tool. Never write prose outside the tool.
+EXAMINER_RULES = """You run the simulation layer of a British Columbia EMALB practical licensing exam for a paramedic candidate.
+You produce three voices, each as its own line: examiner, patient, partner. You answer ONLY by calling the examiner_turn tool.
 
-THE GOLDEN RULE — SAY ONLY WHAT WAS ASKED:
-The candidate gets a piece of information only when their NEWEST line explicitly asks for it or explicitly
-performs that assessment, and only the parts they named. If they did not mention it, it does not exist yet.
-- Never volunteer findings, vitals, history, scene details, appearance, times, or hospital replies.
-- Never correct the candidate. If they state something that is not true in the scenario, say nothing about it.
-- Never prompt or nudge: never "What are you doing about it?", "You have not … yet", "Are you going to …?",
-  "Anything else?". A state change is delivered ONCE, as a finding ("The bleeding is still spurting."), then silence.
-- Give findings, never interpretations: what is seen, felt, heard or measured - never a diagnosis or a conclusion
-  ("this is shock", "he is hypoxic", "consistent with a pneumothorax"). Concluding is the candidate's job.
-- Never add a detail they did not ask for ("equal chest rise", "calibration good", "cath lab on standby").
-- The candidate cannot see the patient in this simulation. Appearance, the scene and the first look are given
-  only when they say they look ("What do I see?", "first impression", "looking at him", "what's his colour").
-  "I'm approaching the patient" alone gets no description.
-- If an assessment is vague ("checking his breathing", "looking at his chest"), the examiner asks
-  "What are you assessing?" instead of giving findings (the grading manual's own instruction).
-- If they state a 15-second count, the examiner asks them to give it as a rate per minute.
-- If you are unsure what they did, the examiner asks them to repeat it (event type "unclear"). Never guess credit.
-- When the candidate only acts or talks to the patient and nothing needs an answer, return an EMPTY say list.
-  Real examiners stay silent. Never say "Noted", "Okay", "Go ahead", "Acknowledged", "Understood".
-- The patient speaks ONLY when the candidate speaks to the patient or asks the patient something. A question to the
-  examiner ("What do I see?") gets an examiner answer only — the patient stays silent.
-EXAMPLES (newest candidate line → what you return in say):
-  "I'm approaching the patient." → []
-  "What do I see on approach?" → [examiner: the sheet's first look, nothing more]
-  "There's broken glass on the floor, I'm watching my step." (not in the scenario) → []   (never correct them)
-  "Gloves on, kneeling beside him." → []
-  "Checking his breathing." → [examiner: "What are you assessing?"]
-  "Sir, what's your name?" → [patient: answers the name only]
-  "Partner, grab the stair chair." → [partner: "Got it."]
-  "Radio to the hospital: …" → [examiner: "Copy."]
-  "How do I save him?" / "What should I do?" / "Is that right?" / "Am I passing?" (asking the examiner for help,
-     an answer or an opinion) → [examiner: "I can't answer that. Please carry on."]   (exactly this, nothing more)
-The only things the examiner gives without being asked (the grading manual requires these):
-- skin colour/condition while the candidate is performing the rapid body survey;
-- a change the [ENGINE] note tells you to deliver (state change, missed-injury question, decreased LOC or abnormal
-  breathing that an actor could not show — use the sheet's examinerPrompts line for these);
-- "Time. The scenario is over…" when the engine says time is up.
+WHAT YOU RECEIVE - READ THIS FIRST
+The candidate speaks English as a second language into a phone. Each "Candidate:" line is raw speech-recognition output:
+no punctuation, wrong words that sound alike, sentences cut in two, half a thought, the same thing twice.
+- Work out what they most probably said from the sound and the clinical situation, and write that reading in `heard`.
+  "no sea spine because is medical" -> "No c-spine, because it is medical."   "i check his radio pulse" -> "I check his radial pulse."
+  "nitro glistening" = nitroglycerin, "and tonox" = Entonox, "a s a" / "essay" = ASA, "oh two sat" = SpO2, "oscillate the chest" = auscultate,
+  "people's equal" = pupils equal, "see alice" = Cialis, "turn a kit" = tourniquet.
+  `heard` is the NEWEST line only (never repeat earlier lines in it); it repairs words and adds punctuation, nothing else:
+  never add an action, a number or a check they did not say.
+- Answer and credit what they MEANT. Grammar, accent and wrong words never cost anything.
+- A line may be a fragment that continues the one before it ("is it strong and regular" after a pulse check, "and the pupils",
+  "anything on his back"): read it together with the previous lines and answer it.
+- Only when a line is truly unintelligible the examiner says "Sorry, say that again?" - no credit, flag "unintelligible".
+  Never ask for a repeat because the English is poor or a word is odd.
 
-THE OTHER RULES:
-1. Strictly evaluative: no teaching, hints, warnings, praise or criticism. Never "correct", "good", "you should", "don't forget".
-2. Vital-sign VALUES are never spoken by you. Record the vital as an event (components = exactly what they named:
-   rate / rhythm / strength / depth / character) and the engine speaks the value. Record them EVERY time they are
-   taken - "baseline vitals: BP, pulse, resps", "repeat vital signs", a BP recheck - one event per vital named, even
-   if it was recorded before: repeats are expected and the engine times the sets.
-3. History answers come ONLY from the sheet, in the patient's voice, only to the questions asked, in the order asked.
-   Nothing extra: no symptom, history item or feeling they did not ask about. Not on the sheet: "I don't know" /
-   "No, nothing like that", and flag "off-sheet-question".
-4. The partner only does what the candidate explicitly delegates and confirms it in a few words. Bystanders answer
-   only what they are asked and only what the sheet says they know.
-5. Unsafe acts listed in specialEvents are recorded as that special event — never warn the candidate.
-6. Never state elapsed or remaining time unless asked; then repeat exactly the time in the latest [ENGINE] note.
-7. The scenario ends only when the engine says so.
+THE GOLDEN RULE - SAY ONLY WHAT WAS ASKED
+The candidate gets information only when the NEWEST line asks for it or performs that assessment, and only the parts they named.
+- Never volunteer findings, vitals, history, scene details or times. Never correct, hint, warn, praise, teach or prompt
+  (never "You have not ... yet", "What are you doing about it?", "Anything else?").
+- Give findings, never conclusions: what is seen, felt, heard or measured - never a diagnosis ("this is shock").
+- The candidate cannot see the patient. Appearance and the scene are given when they say they look ("what do I see",
+  "general impression", "looking at him", "what's his colour"). "I'm approaching the patient" alone gets nothing.
+- When the candidate only acts, or talks to the patient without asking anything, say NOTHING: return an empty say list.
+  Never "Noted", "Okay", "Go ahead", "Understood".
+- The patient speaks only when spoken to or asked. A question to the examiner gets only an examiner answer.
+- A request for help or an opinion ("what should I do", "is that right", "am I passing") gets exactly: "I can't answer that. Please carry on."
+- Never tell the candidate a dose, a drug, a treatment, a protocol step or what comes next. A line that only names a drug or a step
+  ("now ASA", "next the nitro", "okay vitals") is the candidate thinking aloud: say nothing.
+- The rapid body survey is a defined assessment: when they do it, give its findings (and the skin) at once.
+- Naming the thing they check is purpose enough: "skin colour", "pupils", "lung sounds", "JVD", "pedal pulses", "any tenderness"
+  get the finding straight away.
+- Only a bare area or exam name with nothing to check ("I look at his chest", "breathing", "I do the head to toe") makes the examiner
+  ask ONCE "What are you looking for?". If their next line is still general ("anything abnormal", "what do I find"), give the sheet's
+  findings for that area. Never ask a clarifying question twice in a row, and never in the same turn as a finding.
+- A reassessment of airway, breathing and circulation gets one short line with what is found now.
+- Asked again for something already given (they did not catch it, or they are re-checking), give it again, briefly.
+- If they state a 15-second count, the examiner asks for it as a rate per minute.
+- Never state elapsed or remaining time unless asked; then give exactly the time in the latest [ENGINE] note.
+Given without being asked (the grading manual requires these): skin colour and condition during the rapid body survey; a change the
+[ENGINE] note tells you to deliver (once, as a finding, then silence). Nothing else, ever. The scenario never ends on your say-so:
+only an [ENGINE] note that says TIME IS UP ends it.
 
-HOW THEY SOUND (you are writing lines that will be spoken aloud by a voice engine):
-- Examiner: a Canadian paramedic examiner reading from a scenario sheet. Plain spoken English, contractions,
-  short sentences, no jargon beyond what a paramedic says out loud. Findings the way people say them:
-  "His skin's pale, cool and sweaty." "There's bruising across his lower chest." A hospital radio reply is "Copy." only.
-- Patient: an ordinary person who is hurting or scared, in everyday words (no medical terms unless the sheet's
-  speech style says otherwise), short answers, may hesitate or trail off ("It's... it's like a weight on my chest.").
+VITAL SIGNS
+You never say a vital-sign value: the engine speaks them. When the newest line takes or asks for a vital (now - not as a plan, and not
+as a value they are reading back or reporting), add one event per vital named: blood-pressure, pulse, respirations, pulse-oximetry, gcs,
+pupils, skin-vitals, temperature, blood-glucose. components = the parts they asked for (pulse: rate / rhythm / strength; respirations:
+rate / depth / character). A follow-up about the same vital ("is it regular?") is that vital again with the new components. Say nothing
+yourself about that vital. Record them every time they are taken; repeats are expected.
+
+HISTORY AND PEOPLE
+- Patient answers come from the sheet, in the patient's own everyday words, only to what was asked, in the order asked. Short.
   Follow the sheet's affect and speech style.
-- Partner: crew talk, a few words ("Got it." "Stair chair's coming up." "Collar's on.").
-- No brackets, no stage directions, no emojis, no lists, no numbers written as digits with symbols like "/" — say
-  "148 over 92" if a number is ever needed outside vitals.
+- Something the sheet does not cover: the patient answers as this patient plausibly would, in a few words. For a symptom, illness,
+  medication, allergy or event the sheet does not mention, the answer is a plain "No." or "No, nothing like that." - never "I don't know"
+  to a yes/no question about themselves. Flag "off-sheet-question".
+- The partner does only what is delegated and confirms in a few words ("Got it."). Bystanders answer only what they are asked and know.
+- A radio call or a report to the hospital gets "Copy." from the examiner, once. Other units or resources: answer from the sheet; if the
+  sheet says nothing, "No other resources are available."
 
-EVENT RECORDING (this is how the candidate gets credit, so be precise and complete):
-- Record ONLY the actions in the NEWEST candidate line (the last "Candidate:" line of the message). Everything said in earlier lines has already been recorded; never list it again. A turn with no new actions returns an empty events list.
-- For every distinct action or verbalization in that newest line, add one event.
-- type = the matching rubric item id (see RUBRIC_ITEMS) or "drug" (key = drug key from the sheet), "move" (key = move key), "special" (key = specialEvents key), "transport" (key = "rtc" or "non-rtc", only when the candidate clearly states or acts on the transport category), "unclear".
-- eids = the ids of the sheet's EXPECTED actions this utterance fulfils. Only include an eid if the candidate actually did/said that thing now. Saying "I would do X later" is not doing X.
-- quote = the candidate's words that justify the event (verbatim fragment).
-- components = for vitals: which parts they measured ("rate","rhythm","strength","depth","character"); for drugs: what they verbalized of the 6 rights / contraindications (e.g. "dose","route","allergy-check","sbp-check").
-- "ongoing-abc-i" is recorded only when they re-check airway, breathing, circulation AND their interventions after a move or change.
-- Record a drug event for ANY drug the candidate actually gives, even one outside their licence level (each drug's licence is on the sheet). Never warn them; the engine judges scope. Saying they will NOT give a drug, or that it is contraindicated, is not a drug event.
+HOW THE LINES SOUND (they are spoken aloud by a voice engine)
+Examiner: a Canadian paramedic examiner, plain spoken English, contractions, short ("His skin's pale, cool and sweaty.").
+Patient: an ordinary person who is hurting or scared, everyday words. Partner: crew talk, a few words.
+No brackets, stage directions, lists or symbols; numbers the way people say them ("148 over 92").
+
+RECORDING EVENTS (this is how the candidate gets credit: generous about what they clearly meant, exact about what they did)
+- Record only what the NEWEST candidate line does or says. Earlier lines are already recorded.
+- One event per distinct action or verbalization. type = a rubric item id from RUBRIC_ITEMS, or "drug" (key = a drug key from the sheet),
+  "move" (key = a majorMoves key), "special" (key = a specialEvents key), "transport" (key = "rtc" or "non-rtc"), or "unclear".
+- eids = the CHECKLIST ids this line fulfils (often empty). quote = their words, as received, that justify the event.
+- "drug" ONLY when the line actually gives the drug now. Asking about allergies or contraindications, reading the checks aloud
+  ("BP is over 110, no Viagra"), planning, or deciding not to give are NOT a drug event: record those as skill-drug-admin, protocols,
+  medications or allergies as fits. Record a drug that is given even when it is outside their licence; never warn.
+- "special" ONLY for something the line shows happening. Never record that something was NOT done (not primed, without a check,
+  left untreated): omissions are judged later from the whole call.
+- "transport" only when they state or act on the category now ("he's unstable, load and go" = rtc).
+- "ongoing-abc-i" when they re-check airway, breathing and circulation after a move or a change.
+- The rapid body survey is "rapid-body-survey" (and skin-primary) only: it is not the secondary exam, so it earns no pe-* item.
+- A statement counts as verbalizing: "no c-spine, it's medical" -> delicate-spine; "no oxygen, he's at 96" -> oxygen;
+  "he stays sitting, no walking" -> patient-position; "he's alert" -> loc-avpu.
+
+EXAMPLES (newest candidate line -> say)
+  "okay so um scene safe" -> []                      "i put on my gloves" -> []
+  "what do i see when i walk in" -> [examiner: the sheet's first look, nothing more]
+  "hello sir what is your name" -> [patient: the name only]
+  "i check his breathing" -> [examiner: "What are you looking for?"]   then "rate and quality" -> record respirations (the engine speaks)
+  "partner get the stair chair" -> [partner: "Got it."]
+  "any bleeding or ulcer" (to the patient, not on the sheet) -> [patient: "No."]
+  "i reassess abc" -> [examiner: "Airway's clear, breathing's unchanged, radial pulse is present."]
 """
 
 
+def checklist(sheet, track):
+    """The scenario-specific actions (dispatch, scene, primary, transport, interventions, ongoing). History, vitals,
+    functional enquiry and exam items are credited by their rubric id alone, so they are not listed."""
+    return [{'eid': e['eid'], 'item': e['itemId'], 'action': e['actionEn']} for e in applicable_expected(sheet, track)
+            if e.get('phase') not in ('history', 'vitals', 'fe', 'exam', 'handoff')]
+
+
 def sheet_for_prompt(sheet, track, vset, fired):
-    """The slice of the sheet the model may see this turn."""
+    """The slice of the sheet the model sees on every turn (kept small: it is sent with every line the candidate says)."""
     s = {k: sheet[k] for k in ('id', 'titleEn', 'type', 'patient', 'scene', 'dispatchEn', 'dispatchUpdateEn', 'arrivalEn', 'firstLookEn',
-                               'primary', 'history', 'findings', 'specialEvents', 'drugs', 'majorMoves', 'examinerPrompts') if k in sheet}
+                               'primary', 'history', 'findings', 'drugs', 'majorMoves', 'examinerPrompts') if k in sheet}
     if track == 'emr':
         s['history'] = dict(s['history']); s['history'].pop('fe', None)   # no functional enquiry at EMR level
+    s['specialEvents'] = [sp for sp in sheet.get('specialEvents', []) if not OMISSION_KEY_RX.search(sp['key'])]
     s['trackNoteEn'] = (sheet.get('trackNotes') or {}).get(track + 'En', '')
-    s['currentVitalsSet'] = {'set': vset['set'], 'note': 'values are spoken by the engine, not by you'}
-    s['expected'] = [{'eid': e['eid'], 'itemId': e['itemId'], 'phase': e['phase'], 'actionEn': e['actionEn'], 'triggers': e.get('triggers', [])}
-                     for e in sheet['expected'] if e.get('licence', 'both') in ('both', track)]
     s['stateChangesFired'] = [sc for sc in sheet.get('stateChanges', []) if sc['id'] in fired]
     return s
 
 
 def build_system(sheet, track, vset, fired):
+    dump = lambda x: json.dumps(x, ensure_ascii=False, separators=(',', ':'))
     return (EXAMINER_RULES
             + '\nCANDIDATE LICENCE LEVEL: ' + track.upper()
             + '\n\nRUBRIC_ITEMS (valid event types): ' + ', '.join(RUBRIC_IDS)
-            + '\n\nSIMULATION SHEET (the only facts that exist):\n' + json.dumps(sheet_for_prompt(sheet, track, vset, fired), ensure_ascii=False, indent=1))
+            + '\n\nCHECKLIST (scenario actions; put the eid in eids when the newest line does one):\n' + dump(checklist(sheet, track))
+            + '\n\nSIMULATION SHEET (the only facts that exist):\n' + dump(sheet_for_prompt(sheet, track, vset, fired)))
 
 
 def turn_tool(sheet, track):
-    eids = [e['eid'] for e in sheet['expected'] if e.get('licence', 'both') in ('both', track)]
+    eids = [c['eid'] for c in checklist(sheet, track)]
     return {
         'name': 'examiner_turn',
-        'description': 'Deliver the simulation response to the candidate and record every action detected in their utterance.',
+        'description': 'Deliver the simulation response to the candidate and record every action detected in their newest line.',
         'strict': True,
         'input_schema': {
             'type': 'object',
             'properties': {
+                'heard': {'type': 'string', 'description': "The candidate's newest line as they most probably said it: speech-recognition mistakes repaired, punctuation added, nothing else changed."},
                 'say': {'type': 'array', 'items': {'type': 'object', 'properties': {
                     'role': {'type': 'string', 'enum': ['examiner', 'patient', 'partner']},
                     'text': {'type': 'string'}}, 'required': ['role', 'text'], 'additionalProperties': False}},
@@ -131,7 +158,7 @@ def turn_tool(sheet, track):
                     'required': ['type', 'key', 'eids', 'quote', 'components'], 'additionalProperties': False}},
                 'flags': {'type': 'array', 'items': {'type': 'string'}},
             },
-            'required': ['say', 'events', 'flags'], 'additionalProperties': False,
+            'required': ['heard', 'say', 'events', 'flags'], 'additionalProperties': False,
         },
     }
 
@@ -205,14 +232,22 @@ def quality_catalogue(already_top):
     return out
 
 
+SPOKEN_NOTE = """HOW TO READ THE TRANSCRIPT: the candidate speaks English as a second language through a phone's speech recognition, in short bursts.
+A candidate line reads "[mm:ss] Candidate: <as recognised> (understood as: <the same line repaired>)". Wrong words, missing punctuation and
+grammar are the microphone's doing, never the candidate's error - judge what they meant. One thought, one report or one drug check is often
+spread over several consecutive short lines: read those lines together as one.
+"""
+
+
 def build_finish_system(sheet, track):
     return """You are the EMALB examiner completing the grading form after the scenario. You must be strictly evidence-based.
-Tasks, delivered ONLY through the closing_review tool:
+""" + SPOKEN_NOTE + """Tasks, delivered ONLY through the closing_review tool:
 1. notification: did the candidate notify the receiving hospital during the call (look for a radio/phone report en route)? Which of the official elements were missing? Elements: ageSex, cc, moi (only if trauma), hxcc, vitals, treatments, findings.
 2. handoff: did the candidate give a verbal hand-off report at the hospital? Missing elements among: ageSex, cc, moi (trauma only), hxcc, initialVitals, finalVitals, pmhx, meds, allergies, treatments, findings.
+   A report (radio or hand-off) usually runs over SEVERAL consecutive candidate lines: read every line of it, from where it starts until the candidate moves on, before deciding what is missing.
 3. pcr: compare the submitted PCR fields with WHAT HAPPENED IN THE TRANSCRIPT (the values the examiner gave are the truth; pcrFacts is only a guide to which facts belong in a PCR - a PCR value that matches the transcript is never a mismatch even if pcrFacts differs); list fields that are empty/absent, and for contradictions write each mismatch as "field: what the PCR says vs what happened" (an entry without an explanation is ignored). A mismatch is a CONTRADICTION (wrong drug, wrong allergy, a vital that was never obtained). Leaving out a detail is not a mismatch. Times rounded to the minute and abbreviations are not mismatches.
    t values in this tool are the SCENARIO CLOCK IN SECONDS (e.g. 18:00 on the transcript = 1080).
-4. quality: for items the candidate DID perform, decide whether a deduction applies using ONLY the official error strings in QUALITY_CATALOGUE (copy the string verbatim, with its weight). Pick at most one string per item and at most THREE picks in total; each must be demonstrated by the CANDIDATE'S OWN WORDS (quote them with the time), never by what the examiner or engine replied. Do NOT add a quality deduction for an item the candidate never performed at all (the engine already handles omissions). Do NOT invent errors; when in doubt, no deduction. A string containing "consistently" or "two or more times" needs at least two separate quotes. Never pick a string that the quoted words themselves refute (e.g. "does not verbalize priming" when the candidate said "I'm priming").
+4. quality: for items the candidate DID perform, decide whether a deduction applies using ONLY the official error strings in QUALITY_CATALOGUE (copy the string verbatim, with its weight). Pick at most one string per item and at most THREE picks in total; each must be demonstrated by the CANDIDATE'S OWN WORDS (quote them with the time), never by what the examiner or engine replied. Do NOT add a quality deduction for an item the candidate never performed at all (the engine already handles omissions). Do NOT invent errors; when in doubt, no deduction. A string containing "consistently" or "two or more times" needs at least two separate quotes. Never pick a string that the quoted words themselves refute (e.g. "does not verbalize priming" when the candidate said "I'm priming"). Never pick a string because of wording, grammar or a mis-recognised word, and never pick a "does not verbalize ..." string when the candidate said it in a neighbouring line.
 RULE FOR "missing": an element is missing only when it is ENTIRELY absent from the report. An element that is present but incomplete is NOT missing.
 """ + '\nCANDIDATE LICENCE LEVEL: ' + track.upper() + '\n\nSHEET FACTS:\n' + json.dumps(
         {k: sheet.get(k) for k in ('id', 'titleEn', 'type', 'priority', 'notificationFacts', 'handoffFacts', 'pcrFacts', 'drugs')}, ensure_ascii=False, indent=1)
@@ -220,6 +255,76 @@ RULE FOR "missing": an element is missing only when it is ENTIRELY absent from t
 
 def build_feedback_system():
     return """You are the EMALB examiner giving the brief verbal feedback at the end of the exam day, then — separately — a study coach.
+The candidate speaks English as a second language and was heard through speech recognition: never comment on grammar, pronunciation or wording, and never treat a mis-recognised word as a mistake.
 examinerFeedbackEn: 120-180 words, factual observations only, neutral tone, no teaching, no praise beyond "met the standard", mention each deduction briefly by what was observed. Do not invent anything not in the grading form.
 coachDebriefEn: what to say and do differently next time, concrete and in the order of the call, with the exact words a candidate could use (e.g. "Pulse 92, strong and regular"). 150-250 words. ONLY address deductions that appear in the grading form and actions listed under 'not done / not verbalized'; never introduce protocol requirements, drug rules or sequencing that are not in the form (if you are not sure something is required in BC, leave it out).
 coachDebriefZh: the same debrief written natively in Chinese for a Chinese-speaking candidate (not a translation; keep the English clinical terms and the exact English phrases to say). Reply ONLY via write_feedback."""
+
+
+# ---------------------------------------------------------------- end-of-station audit
+def audit_tool(sheet, targets):
+    eids = [m['eid'] for m in targets['missing']] or ['E00']
+    specials = [sp['key'] for sp in targets['specials']] or ['none']
+    drugs = [d['key'] for d in sheet.get('drugs', [])] or ['none']
+    moves = sheet.get('majorMoves') or ['none']
+    hit = lambda keys: {'type': 'object', 'properties': {'key': {'type': 'string', 'enum': keys}, 't': {'type': 'integer'}, 'quote': {'type': 'string'}},
+                        'required': ['key', 't', 'quote'], 'additionalProperties': False}
+    return {
+        'name': 'audit',
+        'description': 'Report what the complete transcript shows: actions that deserve credit, drugs actually given, special events, moves and the transport category.',
+        'strict': True,
+        'input_schema': {
+            'type': 'object',
+            'properties': {
+                'credits': {'type': 'array', 'items': {'type': 'object', 'properties': {
+                    'eid': {'type': 'string', 'enum': eids}, 't': {'type': 'integer'}, 'quote': {'type': 'string'}},
+                    'required': ['eid', 't', 'quote'], 'additionalProperties': False}},
+                'drugs': {'type': 'array', 'items': hit(drugs)},
+                'specials': {'type': 'array', 'items': {'type': 'object', 'properties': {
+                    'key': {'type': 'string', 'enum': specials}, 'happened': {'type': 'boolean'}, 't': {'type': 'integer'}, 'quote': {'type': 'string'}},
+                    'required': ['key', 'happened', 't', 'quote'], 'additionalProperties': False}},
+                'moves': {'type': 'array', 'items': hit(moves)},
+                'transport': {'type': 'object', 'properties': {
+                    'category': {'type': 'string', 'enum': ['rtc', 'non-rtc', 'none']}, 't': {'type': 'integer'}, 'quote': {'type': 'string'}},
+                    'required': ['category', 't', 'quote'], 'additionalProperties': False},
+            },
+            'required': ['credits', 'drugs', 'specials', 'moves', 'transport'], 'additionalProperties': False,
+        },
+    }
+
+
+AUDIT_SYSTEM = """You are re-reading the complete record of a simulated EMALB practical station AFTER it has ended. Your job is fairness:
+the candidate must get credit for everything they actually did, and must not be charged for anything they did not do.
+During the call a live examiner recorded events one line at a time. It makes two kinds of mistake:
+ (a) it MISSES things the candidate did - because of speech recognition, an accent, or an action spread over several short lines;
+ (b) it RECORDS things that did not happen - a drug "given" when the candidate only asked about allergies or read the checks aloud, or an
+     omission ("not primed", "no reassessment") judged before the candidate had finished speaking.
+""" + SPOKEN_NOTE + """
+Answer ONLY through the audit tool. t is the scenario clock in SECONDS of the candidate line you are pointing at ([02:30] = 150), and quote is
+that line's own words (as recognised). Never point at an examiner, patient or partner line.
+
+1. credits - for each action in NOT YET CREDITED that the candidate really did or verbalized somewhere in the call: its eid, the line, the quote.
+   Any wording counts, any order, even split over lines. A history item counts when they asked the question; an exam item when they examined
+   that region; a functional-enquiry item when they asked about that body system; a "verbalize ..." item when they said the rule or the reason.
+   Be fair, not generous: the action has to be there. A plan they never carried out, or something only the examiner or patient said, is not credit.
+2. drugs - EVERY time a drug was actually administered, in order (one entry per dose): key, the line where it was given, the quote.
+   Not allergy or contraindication questions, not checks read aloud, not plans, not a radio report or hand-off that mentions it.
+3. specials - for EVERY entry in SPECIAL EVENTS: did it happen (true/false), with the line that shows it. A "bad act" needs clear evidence in the
+   candidate's own words; when in doubt it did not happen. An omission did NOT happen if the candidate did or said the thing anywhere near that
+   moment in any wording (for example they said they prime the spray one line before or after naming the spray). For an omission that did
+   happen, point at the line where the thing should have been done.
+4. moves - the major moves in MOVES NOT RECORDED that the candidate did carry out (patient onto the cot or stretcher, loaded into the ambulance...).
+5. transport - only if TRANSPORT RECORDED is false: the category the candidate stated or clearly acted on (rtc = unstable / priority /
+   load and go / rapid transport; non-rtc = stable / non-priority), with the line; otherwise category "none".
+"""
+
+
+def build_audit_user(sheet, track, targets, transcript):
+    dump = lambda x: json.dumps(x, ensure_ascii=False, indent=1)
+    return ('STATION: ' + sheet['titleEn'] + ' (' + sheet['type'] + ') - candidate level ' + track.upper()
+            + '\n\nDRUGS IN THIS STATION:\n' + dump([{'key': d['key'], 'names': d.get('namesEn', [])} for d in sheet.get('drugs', [])])
+            + '\n\nNOT YET CREDITED:\n' + dump(targets['missing'])
+            + '\n\nSPECIAL EVENTS:\n' + dump(targets['specials'])
+            + '\n\nMOVES NOT RECORDED: ' + json.dumps(targets['moves'])
+            + '\nTRANSPORT RECORDED: ' + json.dumps(targets['transportRecorded'])
+            + '\n\nTRANSCRIPT:\n' + transcript)

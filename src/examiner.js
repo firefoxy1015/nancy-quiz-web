@@ -3,7 +3,7 @@
 // Voice: browser SpeechRecognition for the candidate, speechSynthesis for the examiner/patient/partner. No backend.
 // Every station is also kept word for word in this browser (localStorage bcprepExaminerLog, last 12) with how each
 // line got in (voice / typed / recognition confidence) and what the examiner credited for it — viewer at #/examiner-log/<sid>.
-import { S, save, bi, t, esc, nav, ico } from './app.js?v=96';
+import { S, save, bi, t, esc, nav, ico } from './app.js?v=97';
 
 const API = (() => {
   try { const o = localStorage.getItem('bcprep2.examinerApi'); if (o) return o; } catch (e) {}
@@ -30,7 +30,7 @@ const persist = (keep = true) => { S.examinerRun = run; save(); if (keep) archiv
    The server stores nothing, so the only copy of a station is the one in this browser. Every station is kept here turn by
    turn (last ARCH_MAX): what the microphone heard, what the examiner answered, what the examiner credited for each line,
    and the grading form — so a wrong deduction or a misheard sentence can be traced afterwards. */
-const ARCH_KEY = 'bcprepExaminerLog', ARCH_MAX = 12, APP_V = 76;
+const ARCH_KEY = 'bcprepExaminerLog', ARCH_MAX = 12, APP_V = 97;
 const newSid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
 function archLoad() {
   try { const a = JSON.parse(localStorage.getItem(ARCH_KEY) || '[]'); return Array.isArray(a) ? a : []; } catch (e) { return []; }
@@ -59,7 +59,7 @@ function archiveRun(r, status) {
 }
 
 /* ---------------- voice ---------------- */
-// Hands-free conversation: listen → (1.7 s of silence) → send → examiner thinks → examiner speaks → listen again.
+// Hands-free conversation: the candidate just talks; a pause sends what was said; the examiner answers; and so on.
 // The microphone is closed while the examiner speaks so the synthetic voice is never transcribed as the candidate.
 const voiceOn = () => !!S.examinerVoice;
 const handsFree = () => voiceOn() && !!SR && S.examinerHandsFree !== false;
@@ -156,24 +156,46 @@ function hush() {
   if (TTS) speechSynthesis.cancel();
 }
 
-const SILENCE_MS = 1700, MAX_UTTER_MS = 45000;
-const conv = { state: 'off', rec: null, prev: '', sess: '', silenceT: null, maxT: null, conf: [], sessConf: [] };
+// The microphone stays open the whole time the candidate may be talking — also while the examiner is working out a reply —
+// and closes only while the examiner's voice is playing. A pause ends an utterance; utterances wait in a queue and everything
+// queued goes out together as soon as the previous line has been answered. Nothing the candidate says is dropped.
+const SILENCE_MS = 2000, SHORT_SILENCE_MS = 2800, MAX_UTTER_MS = 45000;
+const conv = { state: 'off', rec: null, prev: '', sess: '', base: 0, seen: 0, lastAt: 0, silenceT: null, maxT: null, conf: [], sessConf: [], alts: [], sessAlts: [], queue: [] };
+let pumping = false;
 // how sure the browser's speech recognition was (0–1; many phones report nothing) — kept with the line in the session record
-const confOf = results => { const c = []; try { for (const x of results) if (x.isFinal && x[0].confidence > 0) c.push(x[0].confidence); } catch (e) {} return c; };
+const confOf = (results, from = 0) => { const c = []; try { for (let i = from; i < results.length; i++) if (results[i].isFinal && results[i][0].confidence > 0) c.push(results[i][0].confidence); } catch (e) {} return c; };
 const meanConf = c => c.length ? Math.round(c.reduce((a, b) => a + b, 0) / c.length * 100) / 100 : null;
 let micText = '', micConf = null;   // what the microphone last put in the text box (to tell voice from typing)
+// One utterance from a list of recognition results. Android Chrome often reports a sentence as a run of "final" results, each
+// one repeating the last with more words ("i check", "i check his", "i check his pulse"): joined naively that becomes
+// "i check i check his i check his pulse". A result that only extends (or repeats) the one before it replaces it.
+function joinResults(results, from, k) {
+  const best = i => String(results[i][0].transcript || '').trim().toLowerCase();
+  const idx = [];   // which results make up the utterance — decided on the best guess, then read in guess k
+  for (let i = from; i < results.length; i++) {
+    const low = best(i);
+    if (!low) continue;
+    const last = idx.length ? best(idx[idx.length - 1]) : null;
+    if (last !== null && low.startsWith(last)) idx[idx.length - 1] = i;
+    else if (last === null || !last.startsWith(low)) idx.push(i);
+  }
+  return idx.map(i => String((results[i][k] || results[i][0]).transcript || '').trim()).join(' ');
+}
+const pendingText = () => (conv.prev + ' ' + conv.sess).trim();
+const pendingAlts = () => [0, 1].map(k => ((conv.alts[k] || '') + ' ' + (conv.sessAlts[k] || '')).trim());
 function convStatus(el) {
   const box = el && el.querySelector('#exConv');
   const mic = el && el.querySelector('#exMic');
   const map = {
     listening: ['🎙', t('Listening — just talk. A short pause sends it.', '正在听——直接说，停顿一下就发送')],
-    thinking: ['⏳', t('The examiner is thinking…', '考官思考中…')],
+    thinking: ['⏳', t('The examiner is working on it — keep talking, the microphone is still open', '考官在处理——你可以接着说，麦克风一直开着')],
     speaking: ['🔊', t('The examiner is speaking — tap 🎤 to cut in', '考官说话中——点 🎤 可打断')],
     paused: ['⏸', t('Paused — tap 🎤 to talk, or type below', '已暂停——点 🎤 继续说，或在下面打字')],
     off: ['', ''],
   };
-  const [icon, label] = map[conv.state] || map.off;
-  if (box) { box.className = 'ex-conv ' + conv.state; box.innerHTML = icon ? `<span class="ex-conv-dot"></span>${icon} ${esc(label)}` : ''; box.hidden = !handsFree(); }
+  const shown = conv.state === 'listening' && busy ? 'thinking' : conv.state;
+  const [icon, label] = map[shown] || map.off;
+  if (box) { box.className = 'ex-conv ' + shown; box.innerHTML = icon ? `<span class="ex-conv-dot"></span>${icon} ${esc(label)}` : ''; box.hidden = !handsFree(); }
   if (mic) { mic.classList.toggle('listening', conv.state === 'listening' || listening); mic.textContent = conv.state === 'listening' || listening ? '⏸' : '🎤'; }
 }
 function clearConvTimers() { clearTimeout(conv.silenceT); clearTimeout(conv.maxT); conv.silenceT = conv.maxT = null; }
@@ -181,29 +203,36 @@ function stopRec() {
   const r = conv.rec; conv.rec = null;
   if (r) { try { r.abort(); } catch (e) {} }
 }
+function resetHeard() { conv.prev = conv.sess = ''; conv.conf = []; conv.sessConf = []; conv.alts = []; conv.sessAlts = []; }
 function stopConv(el, state = 'paused') {
-  clearConvTimers(); stopRec(); conv.prev = conv.sess = ''; conv.conf = []; conv.sessConf = [];
+  clearConvTimers(); stopRec(); resetHeard();
+  if (state === 'off') conv.queue = [];
   conv.state = state; convStatus(el);
 }
 function convListen(el) {
-  if (!SR || !run || run.phase !== 'live' || busy || !document.getElementById('exChat')) return;
-  hush(); stopRec(); clearConvTimers();
-  conv.prev = conv.sess = ''; conv.conf = []; conv.sessConf = []; conv.state = 'listening'; convStatus(el);
+  if (!SR || !run || run.phase !== 'live' || !document.getElementById('exChat')) return;
+  hush(); stopRec(); clearConvTimers(); resetHeard();
+  conv.state = 'listening'; convStatus(el);
   startRec(el);
 }
 function startRec(el) {
   const r = new SR();
-  r.lang = 'en-CA'; r.interimResults = true; r.continuous = true; r.maxAlternatives = 1;
-  conv.rec = r;
+  r.lang = S.examinerLang || 'en-CA'; r.interimResults = true; r.continuous = true; r.maxAlternatives = 3;
+  conv.rec = r; conv.base = 0; conv.seen = 0;
   const ta = el.querySelector('#exText');
   r.onresult = e => {
-    let txt = '';
-    for (const x of e.results) txt += x[0].transcript;
-    conv.sess = txt.trim(); conv.sessConf = confOf(e.results);
-    if (ta) ta.value = (conv.prev + ' ' + conv.sess).trim();
-    micText = (conv.prev + ' ' + conv.sess).trim(); micConf = meanConf(conv.conf.concat(conv.sessConf));
+    // results before `base` belong to an utterance already sent; [0] is the best guess, [1] and [2] the recogniser's other guesses
+    const txt = joinResults(e.results, conv.base, 0);
+    conv.seen = e.results.length;
+    conv.sess = txt; conv.sessConf = confOf(e.results, conv.base); conv.sessAlts = [1, 2].map(k => joinResults(e.results, conv.base, k));
+    conv.lastAt = Date.now();
+    const all = pendingText();
+    if (ta) ta.value = all;
+    micText = all; micConf = meanConf(conv.conf.concat(conv.sessConf));
     clearTimeout(conv.silenceT);
-    conv.silenceT = setTimeout(() => finalize(el), SILENCE_MS);
+    if (!all) return;
+    // one or two words are usually the start of a thought: give them a little longer before sending
+    conv.silenceT = setTimeout(() => finalize(el), all.split(/\s+/).length < 4 ? SHORT_SILENCE_MS : SILENCE_MS);
     if (!conv.maxT) conv.maxT = setTimeout(() => finalize(el), MAX_UTTER_MS);
   };
   r.onerror = ev => {
@@ -215,22 +244,49 @@ function startRec(el) {
   r.onend = () => {   // Android Chrome ends a session at every pause: keep the words, reopen the mic
     if (conv.rec !== r) return;
     conv.rec = null;
-    conv.prev = (conv.prev + ' ' + conv.sess).trim(); conv.sess = '';
+    conv.alts = pendingAlts(); conv.sessAlts = [];
+    conv.prev = pendingText(); conv.sess = '';
     conv.conf = conv.conf.concat(conv.sessConf); conv.sessConf = [];
     if (conv.state === 'listening') setTimeout(() => { if (conv.state === 'listening' && !conv.rec) startRec(el); }, 120);
   };
   try { r.start(); } catch (e) { stopConv(el, 'paused'); }
 }
+// the end of an utterance: put it in the queue and keep listening
 function finalize(el) {
   if (conv.state !== 'listening') return;
-  const text = (conv.prev + ' ' + conv.sess).trim();
+  const text = pendingText();
   const conf = meanConf(conv.conf.concat(conv.sessConf));
-  clearConvTimers(); stopRec(); conv.prev = conv.sess = ''; conv.conf = []; conv.sessConf = [];
+  const alts = [...new Set(pendingAlts().filter(x => x && x.toLowerCase() !== text.toLowerCase()))];
+  clearConvTimers(); resetHeard(); conv.base = conv.seen;   // the open session carries on: what comes next is a new utterance
   if (!document.getElementById('exChat')) { conv.state = 'off'; return; }
-  if (!text) { convListen(el); return; }
   const ta = el.querySelector('#exText'); if (ta) ta.value = '';
   micText = '';
-  candidateSays(el, text, { via: 'voice', conf });
+  if (!text) return;
+  conv.queue.push({ text, meta: { via: 'voice', conf, alts } });
+  pump(el);
+}
+// one request at a time, in order; whatever was said while a request was out goes together in the next one
+async function pump(el) {
+  if (pumping) return;
+  pumping = true;
+  try {
+    while (conv.queue.length && run && run.phase === 'live' && document.getElementById('exChat')) {
+      const items = conv.queue.splice(0);
+      const confs = items.map(i => i.meta.conf).filter(c => c != null);
+      const meta = items.length === 1 ? items[0].meta : {
+        via: items.every(i => i.meta.via === 'typed') ? 'typed' : items.some(i => i.meta.via === 'voice-edited') ? 'voice-edited' : 'voice',
+        conf: confs.length ? meanConf(confs) : null, heard: items.map(i => i.meta.heard).filter(Boolean).join('. ') || undefined, alts: [] };
+      await candidateSays(el, items.map(i => i.text).join('. '), meta);
+    }
+  } finally { pumping = false; }
+}
+// let the candidate finish the sentence they are in the middle of (6 s at most) before the examiner's voice starts
+function waitForPause() {
+  return new Promise(res => {
+    const t0 = Date.now();
+    const chk = () => (conv.state === 'listening' && pendingText() && Date.now() - conv.lastAt < 1500 && Date.now() - t0 < 6000) ? setTimeout(chk, 200) : res();
+    chk();
+  });
 }
 window.addEventListener('hashchange', () => { if (!/^#\/examiner-run\//.test(location.hash)) { stopConv(null, 'off'); hush(); } });
 
@@ -256,14 +312,14 @@ function listen(el, send) {
   if (!SR) return;
   if (listening) { try { rec.stop(); } catch (e) {} return; }
   hush(); cancelAuto(el);
-  rec = new SR(); rec.lang = 'en-CA'; rec.interimResults = true; rec.continuous = false; rec.maxAlternatives = 1;
+  rec = new SR(); rec.lang = S.examinerLang || 'en-CA'; rec.interimResults = true; rec.continuous = false; rec.maxAlternatives = 1;
   const ta = el.querySelector('#exText');
   listening = true; setMic(el);
   rec.onresult = e => {
-    let fin = '', interim = '';
-    for (const r of e.results) { if (r.isFinal) fin += r[0].transcript; else interim += r[0].transcript; }
-    if (ta) ta.value = (fin || interim).trim();
-    micText = (fin || interim).trim(); micConf = meanConf(confOf(e.results));
+    const all = [...e.results];
+    const heard = joinResults(all.filter(r => r.isFinal), 0, 0) || joinResults(all, 0, 0);
+    if (ta) ta.value = heard;
+    micText = heard; micConf = meanConf(confOf(e.results));
   };
   rec.onend = () => { listening = false; setMic(el); if (ta && ta.value.trim()) scheduleAuto(el, send); };
   rec.onerror = ev => { listening = false; setMic(el); if (ev.error === 'not-allowed') alert(t('Microphone blocked — allow it in the browser, or type instead.', '麦克风被禁用——在浏览器里允许，或改用打字。')); };
@@ -288,8 +344,13 @@ export async function renderExaminerHub(el) {
       <div class="notice" style="margin-top:10px">${bi('It grades what you say; the real examiner grades what you do. Narrate every action with specifics: "Radial pulse, 15 seconds times 4 — 92, strong and regular."',
         '它评你说的；真考官评你做的。所以每个动作都要说具体："Radial pulse, 15 seconds times 4 — 92, strong and regular."')}</div>
       <label class="chk" style="margin-top:10px"><input type="checkbox" id="exVoicePref" ${voiceOn() ? 'checked' : ''} ${SR || TTS ? '' : 'disabled'}/>
-        <span>${bi(`Voice conversation — the examiner reads the dispatch and speaks every reply; you just talk, a short pause sends it, and the microphone reopens after each reply. ${SR ? '' : '(This browser has no speech recognition: use Chrome on Android or desktop.)'}${TTS ? '' : ' (No speech output in this browser.)'}`,
-                   `语音对话——考官念派遣信息、念出每一句回复；你直接开口说，停顿一下就自动发送，考官说完自动继续听。${SR ? '' : '（本浏览器不支持语音识别，请用安卓或电脑上的 Chrome。）'}${TTS ? '' : '（本浏览器不支持朗读。）'}`, 'span')}</span></label>
+        <span>${bi(`Voice conversation — the examiner reads the dispatch and speaks every reply; you just talk, and a short pause sends it. You never have to wait: the microphone stays open while the examiner works on its answer. ${SR ? '' : '(This browser has no speech recognition: use Chrome on Android or desktop.)'}${TTS ? '' : ' (No speech output in this browser.)'}`,
+                   `语音对话——考官念派遣信息、念出每一句回复；你直接开口说，停顿一下就自动发送。不用等它：考官在想的时候麦克风一直开着，你可以接着说。${SR ? '' : '（本浏览器不支持语音识别，请用安卓或电脑上的 Chrome。）'}${TTS ? '' : '（本浏览器不支持朗读。）'}`, 'span')}</span></label>
+      ${SR ? `<label class="tiny muted" style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:8px">${t('If the microphone keeps getting your words wrong, try another listening accent:', '如果麦克风老是把你的话听错，换一种听写口音试试：')}
+        <select id="exLang">${[['en-CA', 'English (Canada)'], ['en-US', 'English (US)'], ['en-GB', 'English (UK)'], ['en-AU', 'English (Australia)'], ['en-SG', 'English (Singapore)'], ['en-HK', 'English (Hong Kong)'], ['en-IN', 'English (India)']]
+          .map(([v, n]) => `<option value="${v}" ${(S.examinerLang || 'en-CA') === v ? 'selected' : ''}>${n}</option>`).join('')}</select></label>` : ''}
+      <p class="tiny muted" style="margin:8px 0 0">${t('You do not need perfect English. The examiner works out what you meant from what the microphone heard, shows you how it read each line, and before grading it reads the whole call again so nothing you did is left out.',
+        '英文不用说得很标准。考官会根据麦克风听到的内容判断你的意思，每句下面会显示它听成了什么；打分前还会把整场对话从头再读一遍，做过的不会漏记。')}</p>
     </div>
     ${live ? `<div class="notice" style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">${ico('clock')} ${bi('A station is in progress.', '有一场考站进行中。', 'span')}
       <a class="btn" style="margin-left:auto" href="#/examiner-run/${live.id}">${t('Resume', '继续')} →</a>
@@ -315,6 +376,8 @@ export async function renderExaminerHub(el) {
     ${recordsCard()}
     ${hist.length ? `<div class="card"><h3 style="margin-top:0">${ico('list')} ${t('Your stations', '你的考站记录')}</h3>
       <table class="vitals-table">${hist.slice().reverse().slice(0, 12).map(h => `<tr><td>${h.date}</td><td>${esc(h.title)}</td><td><b style="color:${h.pass ? 'var(--green)' : 'var(--red)'}">${h.autofail ? 'FAIL (critical)' : h.score + '%'}</b></td></tr>`).join('')}</table></div>` : ''}`;
+  const lg = el.querySelector('#exLang');
+  if (lg) lg.onchange = e => { S.examinerLang = e.target.value; save(); };
   el.querySelector('#exVoicePref').onchange = e => { S.examinerVoice = e.target.checked; save(); if (S.examinerVoice) { audioUnlock(); speak([{ role: 'examiner', text: "Voice is on. I'll read you the dispatch when you start." }]); } };
   const ab = el.querySelector('#exAbandon');
   if (ab) ab.onclick = () => armed(ab, t('Tap again to abandon', '再点一次确认放弃'), () => { archiveRun(S.examinerRun, 'abandoned'); S.examinerRun = null; run = null; save(); renderExaminerHub(el); });
@@ -388,8 +451,8 @@ function drawBrief(el) {
       <div class="sc-info"><div class="sc-label">Your partner</div><p>${esc(b.partnerEn || '')}</p></div>
       <div class="notice">${bi('Like the real exam, the examiner only answers what you ask or assess — nothing is volunteered. You cannot see the patient here, so say what you look at or check ("What do I see on approach?", "I\'m looking at his chest — what do I see?", "Radial pulse, rate, rhythm and strength"). If you are vague, the examiner will ask what you are assessing.',
         '和真实考试一样，考官只回答你问到的、你做了评估的内容，不会主动告诉你任何东西。这里你看不到病人，所以要说出你在看什么、查什么（"What do I see on approach?"、"I\'m looking at his chest — what do I see?"、"Radial pulse, rate, rhythm and strength"）。说得含糊，考官会反问你在评估什么。')}</div>
-      ${bi(`${voiceOn() ? 'Voice conversation is on: when you press Begin the examiner reads the dispatch aloud, then says "You may begin" and the 40-minute clock starts. From then on just talk — a short pause sends what you said, and the microphone reopens after every reply.' : 'When you press Begin, the 40-minute clock starts and the examiner says "You may begin." Everything you type is heard by the examiner.'} ${run.brief.dailyLeft} station(s) left today.`,
-           `${voiceOn() ? '语音对话已开：按开始后考官先念派遣信息，然后说 "You may begin"，40 分钟计时开始。之后直接开口说——停顿一下就发送，考官每次说完会自动继续听。' : '按下开始后 40 分钟计时启动，考官会说 "You may begin."。你输入的每句话考官都听得到。'}今天还剩 ${run.brief.dailyLeft} 场。`)}
+      ${bi(`${voiceOn() ? 'Voice conversation is on: when you press Begin the examiner reads the dispatch aloud, then says "You may begin" and the 40-minute clock starts. From then on just talk — a short pause sends what you said. You do not have to wait for the examiner: the microphone stays open while it works on a reply, and closes only while its voice is playing.' : 'When you press Begin, the 40-minute clock starts and the examiner says "You may begin." Everything you type is heard by the examiner.'} ${run.brief.dailyLeft} station(s) left today.`,
+           `${voiceOn() ? '语音对话已开：按开始后考官先念派遣信息，然后说 "You may begin"，40 分钟计时开始。之后直接开口说——停顿一下就发送。不用等考官：它在处理时麦克风一直开着，你可以接着说；只有它出声的那几秒麦克风才关。' : '按下开始后 40 分钟计时启动，考官会说 "You may begin."。你输入的每句话考官都听得到。'}今天还剩 ${run.brief.dailyLeft} 场。`)}
       <div class="btn-row"><button class="btn big ex-begin">▶ ${t('Begin the station', '开始考站')}</button></div>
     </div>`;
   const beginBtns = [...el.querySelectorAll('.ex-begin')];
@@ -434,6 +497,7 @@ function drawLive(el) {
         <span style="display:flex;gap:14px;flex-wrap:wrap">
           <label class="tiny muted" style="display:flex;align-items:center;gap:6px"><input type="checkbox" id="exVoiceLive" ${voiceOn() ? 'checked' : ''} ${SR || TTS ? '' : 'disabled'}/> 🔊 ${t('voice', '语音')}</label>
           ${SR ? `<label class="tiny muted" style="display:flex;align-items:center;gap:6px"><input type="checkbox" id="exHandsFree" ${handsFree() ? 'checked' : ''} ${voiceOn() ? '' : 'disabled'}/> 🎙 ${t('hands-free', '免手动对话')}</label>` : ''}
+          ${inMock() ? '' : `<label class="tiny muted" style="display:flex;align-items:center;gap:6px"><input type="checkbox" id="exShowCred" ${showCred() ? 'checked' : ''}/> ✓ ${t('show what was recorded', '显示记到了什么')}</label>`}
         </span>
         <button class="btn ghost" id="exEnd">${t('Hand-off done → write PCR', '交接完毕 → 写 PCR')}</button>
       </div>
@@ -441,11 +505,13 @@ function drawLive(el) {
   renderChat(el);
   const ta = el.querySelector('#exText');
   const send = () => {
-    const v = ta.value.trim(); cancelAuto(el); if (!v || busy) return;
+    const v = ta.value.trim(); cancelAuto(el); if (!v) return;
     // for the session record: was this line spoken, spoken then corrected by hand (keep what the mic heard), or typed?
     const meta = micText && v === micText ? { via: 'voice', conf: micConf } : micText ? { via: 'voice-edited', heard: micText, conf: micConf } : { via: 'typed' };
-    micText = ''; micConf = null;
-    ta.value = ''; stopConv(el, 'thinking'); candidateSays(el, v, meta);
+    micText = ''; micConf = null; ta.value = '';
+    if (conv.state === 'listening') { clearConvTimers(); resetHeard(); conv.base = conv.seen; }   // what the mic had put in the box is going out now, once
+    else if (handsFree()) conv.state = 'thinking';   // typed while paused: the microphone reopens after the reply
+    conv.queue.push({ text: v, meta }); pump(el);
   };
   el.querySelector('#exSend').onclick = send;
   ta.onkeydown = e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); send(); } };
@@ -455,22 +521,24 @@ function drawLive(el) {
   if (mic) mic.onclick = () => {
     audioUnlock();
     if (!handsFree()) { listen(el, send); return; }
-    if (conv.state === 'listening') { if ((conv.prev + conv.sess).trim()) finalize(el); else stopConv(el, 'paused'); }   // tap while talking = send now
-    else if (conv.state === 'speaking' || conv.state === 'paused' || conv.state === 'off') convListen(el);           // cut in / resume
+    if (conv.state === 'listening') { if (pendingText()) finalize(el); else stopConv(el, 'paused'); }   // tap while talking = send now
+    else convListen(el);                                                                                // cut in / resume
   };
   el.querySelector('#exVoiceLive').onchange = e => {
     S.examinerVoice = e.target.checked; save();
     if (!S.examinerVoice) { hush(); stopConv(el, 'off'); }
     const hf = el.querySelector('#exHandsFree'); if (hf) { hf.disabled = !S.examinerVoice; hf.checked = handsFree(); }
-    if (handsFree() && !busy) convListen(el); else convStatus(el);
+    if (handsFree()) convListen(el); else convStatus(el);
   };
   const hfBox = el.querySelector('#exHandsFree');
   if (hfBox) hfBox.onchange = e => {
     S.examinerHandsFree = e.target.checked; save();
-    if (handsFree() && !busy && !speaking) convListen(el); else stopConv(el, handsFree() ? 'paused' : 'off');
+    if (handsFree() && !speaking) convListen(el); else stopConv(el, handsFree() ? 'paused' : 'off');
   };
+  const credBox = el.querySelector('#exShowCred');
+  if (credBox) credBox.onchange = e => { S.examinerShowCredit = e.target.checked; save(); renderChat(el); };
   convStatus(el);
-  if (handsFree() && !busy && !speaking && conv.state !== 'speaking') setTimeout(() => convListen(el), 300);   // resume after a refresh
+  if (handsFree() && !speaking && conv.state !== 'speaking') setTimeout(() => convListen(el), 300);   // resume after a refresh
   const endBtn = el.querySelector('#exEnd');
   endBtn.onclick = () => armed(endBtn, t('Tap again to end the call', '再点一次结束出勤'), () => endCall(el));
   clearInterval(tick);
@@ -488,9 +556,15 @@ function drawLive(el) {
   }, 500);
   if (!voiceOn()) ta.focus();
 }
+// Under each of the candidate's lines: how the examiner read it (when the microphone got words wrong) and what it recorded.
+// Practice only — the real examiner shows nothing; it is hidden in the exam-day mock and can be switched off.
+const showCred = () => S.examinerShowCredit !== false && !inMock();
+const lineNotes = l => (l.und ? `<div class="ex-und">${t('understood as', '考官听成')}: ${esc(l.und)}</div>` : '')
+  + (showCred() && l.cred && l.cred.length ? `<div class="ex-cred">✓ ${l.cred.map(c => esc(t(c.en, c.zh))).join(' · ')}</div>` : '');
 function renderChat(el) {
   const box = el.querySelector('#exChat'); if (!box) return;
   box.innerHTML = run.log.map(l => `<div class="ex-line ${l.role}"><span class="ex-who">${l.role === 'candidate' ? 'You' : l.role.charAt(0).toUpperCase() + l.role.slice(1)} <i>${fmt(l.t)}</i></span><div>${esc(l.text)}</div></div>`
+      + (l.role === 'candidate' ? lineNotes(l) : '')
       + (l.silent ? `<div class="ex-silent">${t('(heard — the examiner has nothing to say to that)', '（已收到——考官对这句没有回应）')}</div>` : '')).join('')
     + (busy ? `<div class="ex-line examiner"><span class="ex-who">Examiner</span><div class="muted">…</div></div>` : '');
   box.scrollTop = box.scrollHeight;
@@ -504,14 +578,15 @@ async function candidateSays(el, text, meta) {
     if (meta.heard) me.heard = meta.heard;
   }
   run.log.push(me); persist();
-  busy = true; renderChat(el); hush();
-  if (handsFree()) { clearConvTimers(); stopRec(); conv.state = 'thinking'; convStatus(el); }
+  busy = true; renderChat(el); hush(); convStatus(el);   // the microphone stays open: the candidate can go on talking
   const spoken = [];
   try {
-    const r = await api('/api/examiner/turn', { scenarioId: run.id, track: run.track, elapsedMs: tms, text, log: run.log.slice(0, -1), events: run.events, fired: run.fired });
+    const r = await api('/api/examiner/turn', { scenarioId: run.id, track: run.track, elapsedMs: tms, text, log: run.log.slice(0, -1), events: run.events, fired: run.fired, alts: (meta && meta.alts) || [] });
     for (const s of r.say) { const l = { t: tms, role: s.role, text: s.text }; run.log.push(l); spoken.push(l); }
     for (const l of r.engineLines) { const x = { t: tms, role: 'examiner', text: l }; run.log.push(x); spoken.push(x); }
     if (!spoken.length) me.silent = true;
+    if (r.heard) me.und = r.heard;                 // how the examiner read the line (sent back with the log, so it is remembered)
+    if (r.credited && r.credited.length) me.cred = r.credited;
     me.got = (r.events || []).map(e => e.name);   // what the examiner credited for this line
     if (r.flags && r.flags.length) me.flags = r.flags;
     if (r.channel) me.ch = r.channel;
@@ -520,11 +595,17 @@ async function candidateSays(el, text, meta) {
     me.err = e.message;
     run.log.push({ t: tms, role: 'examiner', text: '(connection problem — please repeat that) ' + e.message });
   }
-  busy = false; persist(); renderChat(el);
+  busy = false; persist(); renderChat(el); convStatus(el);
   if (tms >= EXAM_MS || run.phase !== 'live') { if (run.phase === 'live') timeUp(el); return; }
-  if (handsFree()) { conv.state = 'speaking'; convStatus(el); }
+  if (!handsFree()) { await speak(spoken); return; }
+  if (!spoken.length) { if (conv.state !== 'listening' && conv.state !== 'paused') convListen(el); return; }
+  await waitForPause();
+  if (run.phase !== 'live') return;
+  if (conv.state === 'listening' && pendingText()) finalize(el);   // words not sent yet go to the queue, not in the bin
+  clearConvTimers(); stopRec(); resetHeard();
+  conv.state = 'speaking'; convStatus(el);
   await speak(spoken);
-  if (handsFree() && run.phase === 'live' && conv.state === 'speaking') convListen(el);
+  if (run.phase === 'live' && conv.state === 'speaking') convListen(el);
 }
 function timeUp(el) {
   const l = { t: EXAM_MS, role: 'examiner', text: 'Time. The scenario is over. Please complete your patient care report.' };
@@ -566,6 +647,7 @@ async function finish(el) {
     el.querySelector('#retry').onclick = () => finish(el); return;
   }
   run.phase = 'result'; run.finished = true;
+  if (run.result.events) run.events = run.result.events;   // the record after the end-of-station audit
   const f = run.result.form;
   (S.examinerHistory = S.examinerHistory || []).push({ id: run.id, title: run.brief.scenario.titleEn, date: new Date().toISOString().slice(0, 10), score: f.score, pass: f.pass, autofail: f.autofail });
   if (inMock()) {
@@ -605,6 +687,17 @@ function formCards(r, zh) {
       </table>
     </div>`;
 }
+// what the end-of-station re-read of the whole call added or took away
+function auditCard(r) {
+  const notes = (r.audit && r.audit.notes) || [];
+  if (!notes.length) return '';
+  return `<div class="card"><h3 style="margin-top:0">${ico('list')} ${t('Second look at the whole call', '整场复核')}</h3>
+    ${bi('Before grading, the whole conversation is read again from start to finish. Anything you did that was missed during the call is credited here, and anything recorded by mistake is removed.',
+         '打分前，整场对话会从头到尾再读一遍：当时漏记的在这里补上，记错的在这里撤掉。')}
+    ${notes.map(n => `<div class="ex-row"><div class="ex-row-h"><b style="color:${n.kind === 'credited' ? 'var(--green)' : 'var(--ink-3)'}">${n.kind === 'credited' ? t('credited', '补记') : t('removed', '撤销')}</b> <span class="muted"><i>${fmt(n.t)}</i></span></div>
+      <div class="tiny">${esc(n.what)}</div>${n.quote ? `<div class="ex-ev">“${esc(n.quote)}”</div>` : ''}</div>`).join('')}
+  </div>`;
+}
 function drawResult(el) {
   const r = run.result, f = r.form, fb = r.feedback;
   const zh = S.lang !== 'en';
@@ -621,6 +714,7 @@ function drawResult(el) {
       ${f.autofail ? `<div class="notice" style="background:var(--red-soft);border-color:var(--red)">${bi('A 100% deduction was recorded — in the real exam this station is failed regardless of everything else.', '记录到 100% 扣分项——真实考试中本站直接不及格，其余表现不计。')}</div>` : ''}
     </div>
     ${formCards(r, zh)}
+    ${auditCard(r)}
     <div class="card"><h3 style="margin-top:0">${t("Examiner's verbal feedback", '考官口头反馈')}</h3><p>${esc(fb.examinerFeedbackEn)}</p>
       ${TTS ? `<div class="btn-row"><button class="btn ghost" id="exReadFb">🔊 ${t('Read it to me', '读给我听')}</button></div>` : ''}</div>
     <details class="acc card"><summary>${ico('cap')} ${t('Coach debrief (not part of the real exam)', '教练复盘（真实考试没有这个）')}</summary>
@@ -650,6 +744,7 @@ function recStatus(rec) {
 }
 // what the examiner credited for one candidate line: stored on the line, or (older lines) matched by its time
 const gotOf = (rec, l) => [...new Set(l.got || (rec.events || []).filter(e => e.t === l.t).map(e => e.name))];
+const undLabel = l => l.und ? `${t('understood as', '考官听成')}: “${esc(l.und)}”` : '';
 const viaLabel = l => l.via === 'voice' ? '🎤 ' + t('voice', '语音') : l.via === 'voice-edited' ? '🎤 ' + t('voice, then corrected by hand', '语音，手动改过') : l.via === 'typed' ? '⌨ ' + t('typed', '打字') : '';
 function recordsCard() {
   const recs = archLoad().slice().reverse();
@@ -679,6 +774,7 @@ function recText(rec) {
     const tag = [l.via, l.conf != null ? `recognition confidence ${Math.round(l.conf * 100)}%` : ''].filter(Boolean).join(', ');
     L.push(`[${fmt(l.t)}] YOU${tag ? ' (' + tag + ')' : ''}: ${l.text}`);
     if (l.heard) L.push(`        microphone heard: ${l.heard}`);
+    if (l.und) L.push(`        examiner understood: ${l.und}`);
     const g = gotOf(rec, l);
     L.push(`        -> credited: ${g.length ? g.join(', ') : 'nothing'}`);
     if (l.silent) L.push('        -> the examiner said nothing to this line');
@@ -703,6 +799,8 @@ function recText(rec) {
     const tr = f.transport || {}, cl = rec.result.closing || {};
     L.push(`Transport category: ${tr.decided ? String(tr.decided).toUpperCase() : 'none'} (correct: ${String(tr.correct || '').toUpperCase()}) - packaged: ${tr.packagedAt != null ? fmt(tr.packagedAt) : 'no'}`);
     L.push(`Notification: ${cl.notification && cl.notification.given ? 'given' : 'not given'} - Hand-off: ${cl.handoff && cl.handoff.given ? 'given' : 'not given'}`);
+    const an = (rec.result.audit && rec.result.audit.notes) || [];
+    if (an.length) { L.push('', '==== SECOND LOOK AT THE WHOLE CALL ===='); for (const n of an) L.push(`${n.kind === 'credited' ? '+ credited' : '- removed'} [${fmt(n.t)}] ${n.what}${n.quote ? ' - "' + n.quote + '"' : ''}`); }
   }
   const pcr = PCR_FIELDS.filter(([k]) => rec.pcr && (rec.pcr[k] || '').trim());
   if (pcr.length) { L.push('', '==== PCR ===='); for (const [k, label] of pcr) L.push(`${label}: ${rec.pcr[k].trim()}`); }
@@ -758,6 +856,7 @@ export async function renderExaminerLog(el, sid) {
         const g = gotOf(rec, l), bits = [];
         if (viaLabel(l)) bits.push(viaLabel(l) + (l.conf != null ? ` · ${t('recognition confidence', '识别把握')} ${Math.round(l.conf * 100)}%` : ''));
         if (l.heard) bits.push(`${t('microphone heard', '麦克风原本听到')}: “${esc(l.heard)}”`);
+        if (l.und) bits.push(undLabel(l));
         bits.push(g.length ? `${t('credited', '记到')}: <b>${g.map(esc).join(', ')}</b>` : `<span class="none">${t('nothing credited', '什么都没记到')}</span>`);
         if (l.silent) bits.push(t('examiner said nothing', '考官没回应'));
         if (l.flags) bits.push('⚠ ' + l.flags.map(esc).join(', '));
@@ -765,7 +864,7 @@ export async function renderExaminerLog(el, sid) {
         return line + `<div class="ex-got">${bits.join(' · ')}</div>`;
       }).join('')}</div>
     </div>
-    ${rec.result ? formCards(rec.result, zh) : `<div class="notice">${bi('This station was not graded, so there is no grading form — only the conversation above.', '这一场没有打分，所以没有扣分表——只有上面的对话。', 'span')}</div>`}
+    ${rec.result ? formCards(rec.result, zh) + auditCard(rec.result) : `<div class="notice">${bi('This station was not graded, so there is no grading form — only the conversation above.', '这一场没有打分，所以没有扣分表——只有上面的对话。', 'span')}</div>`}
     ${pcr.length ? `<div class="card"><h3 style="margin-top:0">📝 PCR</h3>${pcr.map(([k, label]) => `<div class="ex-row"><b>${label}</b><div class="tiny" style="white-space:pre-wrap">${esc(rec.pcr[k].trim())}</div></div>`).join('')}</div>` : ''}
     ${fb ? `<div class="card"><h3 style="margin-top:0">${t("Examiner's verbal feedback", '考官口头反馈')}</h3><p>${esc(fb.examinerFeedbackEn || '')}</p>
       ${fb.coachDebriefEn ? `<h4 class="ex-sec">${t('Coach debrief', '教练复盘')}</h4><p>${esc(zh ? fb.coachDebriefZh || fb.coachDebriefEn : fb.coachDebriefEn)}</p>` : ''}</div>` : ''}`;
