@@ -538,10 +538,13 @@ def finish(req: FinishReq):
                 notes.append({'kind': 'removed', 't': e['t'], 'what': '"' + e['name'].replace('-', ' ') + '" was found by the first review, but it did not hold on a second reading',
                               'quote': (e.get('quote') or '')[:200]})
     closing, quality = engine.finalize_closing(inp if status == 'ok' else None, sheet, req.log, pcr_submitted)
-    # the PCR: a field is missing only when it is empty, and a "does not match" needs both sides quoted, word for word
+    # the PCR (optional, never scored - only notes for a candidate who chose to write one): a field is missing only when
+    # it is empty, and a "does not match" needs both sides quoted, word for word
     pc = closing.get('pcr') or {}
-    pc['missingFields'] = [k for k in (pc.get('missingFields') or []) if not str((req.pcr or {}).get(k) or '').strip()]
-    claims = [m for m in (pc.get('mismatches') or []) if isinstance(m, str) and len(m) > 12 and not engine.same_figures(m)][:4]
+    pc['scored'] = False
+    pc['missingFields'] = [k for k in (pc.get('missingFields') or []) if not str((req.pcr or {}).get(k) or '').strip()] if pcr_submitted else []
+    claims = [m for m in (pc.get('mismatches') or []) if isinstance(m, str) and len(m) > 12 and not engine.same_figures(m)][:4] if pcr_submitted else []
+    pc['mismatches'] = claims
     if claims:
         pcr_text, call_text = engine._norm(' '.join(str(v) for v in (req.pcr or {}).values())), engine._norm(transcript)
         # what the patient has, takes and shows is what the examiner / patient / bystanders said - never the candidate's own report
@@ -591,8 +594,11 @@ def finish(req: FinishReq):
     # feedback
     fb_user = ('GRADING FORM:\n' + json.dumps({k: form[k] for k in ('score', 'pass', 'autofail', 'rows', 'vitalsSets', 'transport')}, ensure_ascii=False, indent=1)
                + '\n\nTRANSCRIPT (for wording the debrief):\n' + transcript[-30000:])
-    fb, ch2, st2 = llm.tool_call(prompts.build_feedback_system(), [{'role': 'user', 'content': fb_user}], prompts.feedback_tool(),
-                                 model=llm.FINISH_MODEL, max_tokens=3000)
+    try:   # the form is already final: a model that is down for the debrief must not cost the candidate their grade
+        fb, ch2, st2 = llm.tool_call(prompts.build_feedback_system(), [{'role': 'user', 'content': fb_user}], prompts.feedback_tool(),
+                                     model=llm.FINISH_MODEL, max_tokens=3000)
+    except Exception:
+        fb, st2 = None, 'error'
     feedback = fb if (st2 == 'ok' and fb) else {'examinerFeedbackEn': 'Feedback unavailable.', 'coachDebriefEn': '', 'coachDebriefZh': ''}
     return {'form': form, 'closing': closing, 'feedback': feedback, 'channel': ch, 'finishStatus': status,
             'audit': {'status': audit_status, 'notes': notes}, 'events': events}

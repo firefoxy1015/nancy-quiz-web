@@ -164,7 +164,7 @@ python examiner-server/tools/build_skeleton.py <id>        # 骨架
 | 4 持续复评 | 每个 `move:*` 后 3 分钟内无 `ongoing-abc-i` → 15（场景结束前 60 秒内的动作豁免）；从未复评 → 15 | p.37 |
 | 5 剧本规则 | `protocolRules` 逐条 | 剧本 |
 | 6 附录 A | **两个级别相同**（口服对乙酰氨基酚/布洛芬镇痛属 EMR 范围，考纲 p.58/68 只有退热标 "PCP:"）：给了口服未给 Entonox 25；只给 Entonox 10；复位后才给 Entonox 100…；剧本 `oralsIndicated` 只列没禁忌的口服药（如抗凝 → 只列对乙酰氨基酚） | p.39 |
-| 7 收尾 | 通报缺失 5（危重）/3；交接缺关键要素 3、缺 ≥5 项 5；PCR 未交 5、缺 ≥3 字段或矛盾 3、缺 1-2 字段 1 | p.38 |
+| 7 收尾 | 通报缺失 5（危重）/3；交接缺关键要素 3、缺 ≥5 项 5；~~PCR 未交 5、缺 ≥3 字段或矛盾 3、缺 1-2 字段 1~~（2026-12-08 起 PCR 不算分，见第 17 节） | p.38 |
 | 8 模型主观项 | 只接受 rubric 原句 + 合法权重；不会抬高引擎已定档次 | |
 | 汇总 | 每项取最高一档；系统问诊、体检各封顶 15；任一 100 → autofail（score 0，场景仍走完） | p.9, p.26-27 |
 
@@ -177,9 +177,9 @@ python examiner-server/tools/build_skeleton.py <id>        # 骨架
 状态机 `run.phase: brief → live → pcr → result`，整个 `run` 存 `S.examinerRun`（刷新可续）；结束后进 `S.examinerHistory`。
 
 - **brief**：派遣、器材、搭档、赛道提示、今日剩余场次；Begin 开始计时。
-- **live**：40 分钟倒计时；判定 RTC 后出现打包倒计时；"距上次体征"变色（7/9 分钟）；对话气泡四色；输入框 + 🎤；"Hand-off done → write PCR" 两步确认。
+- **live**：40 分钟倒计时；判定 RTC 后出现打包倒计时；"距上次体征"变色（7/9 分钟）；对话气泡四色；输入框 + 🎤；"Hand-off done → end the call" 两步确认（PCR 选做，见第 17 节）。
 - **语音**：`SpeechRecognition`（`en-CA`，非连续，一句一次）；识别稿进输入框，**3 秒倒计时后自动发送，点输入框即取消**（给改错的机会）；`speechSynthesis` 念考官/患者/搭档台词（患者音调低、搭档高）；考生开口时打断朗读。无麦克风的浏览器自动隐藏 🎤。
-- **pcr**：5 分钟倒计时、9 个字段、到时自动提交。
+- **pcr**：选做、不算分；「跳过」大按钮；5 分钟倒计时、9 个字段、到时自动提交。
 - **result**：总分/PASS/FAIL/自动不及格横幅；按 section 分组的扣分表（官方原句 EN+ZH、证据原话+时间、"考官判断"标签）；时间线；考官口头反馈（可朗读）；教练复盘（折叠，明确标注真实考试没有）。
 - API 地址：localhost 开发指向 `http://localhost:8787`，生产指向 `https://bcprep-examiner.onrender.com`（部署后若域名不同，改 `examiner.js` 顶部或在浏览器 `localStorage.setItem('bcprep2.examinerApi', url)` 覆盖）。
 
@@ -443,3 +443,15 @@ python examiner-server/tools/build_skeleton.py <id>        # 骨架
 - 真人式考生是模型扮的：它比真人啰嗦（每站 150–210 句），PCR 是它根据对话写的，会有它自己的笔误（被扣的 PCR 分大多属实）。它标的 `does` 只是它自己的看法。
 - 20 个 emd-/etr- 站没跑。EMR 级别没跑。
 - 剧本里按时间推进的病情（比如癫痫后 15 分钟才清醒）现在按「不含等待的时钟」走，和面对面考试一致；但如果她说得很快，会感觉病人「迟迟不醒」——这是剧本设定，不是错。
+
+## 17. 2026-12-08：PCR 不再算分（选做）
+
+站长原话：「取消 PCR 提交算分，有时候学生只想练习 scenario 本身」。
+
+- **引擎**：`score()` 第 7 步不再给 `documentation` 扣任何分（没交、缺字段、与现场矛盾都不扣）。`documentation` 本来就在 `PRESENCE_EXEMPT` / `QUALITY_EXCLUDED` 里，所以也不会从「缺失动作」或模型判断那边扣回来。测试：`test_pcr_is_optional_and_never_scored`。
+- **finish()**：没写 PCR 时不跑任何 PCR 复核；写了的照旧复核（第二位读者 + 两边逐字找到），结果放在 `closing.pcr`（`scored: false`、`missingFields`、`mismatches`），只当提示，不进评分表。
+- **前端**：结束按钮改成 "Hand-off done → end the call"；时间到考官只说 "Time. The scenario is over."；PCR 页标「选做 · 不算分」，顶上一个大按钮「跳过 PCR，直接出成绩」（写了字就自动藏起来，免得误点丢掉），底下「交 PCR，出成绩」；5 分钟到点照旧自动交。成绩页和对话记录里多一张「你的 PCR」卡：空着的栏、和现场对不上的地方（标明不算分）。
+- 模考（一内一创）也一样不算 PCR。
+- 顺手修的两处：
+  - 评语（feedback）那一次模型调用失败，以前会让整场打分 500；现在评分表照出，评语显示 "Feedback unavailable."。
+  - cc-vibe 套餐到期时返回 **403 SUBSCRIPTION_NOT_FOUND**，以前每次调用都先白撞一次主 key；现在 403 和 401 一样把这个通道停 10 分钟，直接走备用 key。（2026-12-08 10:05 温哥华时间主 key 的月卡到期，就是这样发现的。）

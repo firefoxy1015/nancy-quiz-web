@@ -354,8 +354,8 @@ export async function renderExaminerHub(el) {
     <a class="back-link" href="#/practical">← ${t('Practical', '实操')}</a>
     <div class="card">
       <h2>${ico('ambulance')} ${t('AI Examiner', '考官机器人')} <span class="pill ${tr}">${tr.toUpperCase()}</span> <span class="pill gray">BETA</span></h2>
-      ${bi('A simulated EMALB station. The examiner reads the dispatch, then only answers what you actually assess or ask — in English, like the real exam. You talk; it never coaches. At 40 minutes the call ends and you write the PCR. Then you get the official-style grading form with every deduction tied to your own words.',
-           '模拟 EMALB 考站。考官念完派遣信息后，只回答你真正评估到或问到的内容——全程英文，和真实考试一样。你说，它不教。40 分钟到自动收卷，接着写 PCR，最后拿到官方格式的扣分表，每条扣分都对应你自己说过的话。')}
+      ${bi('A simulated EMALB station. The examiner reads the dispatch, then only answers what you actually assess or ask — in English, like the real exam. You talk; it never coaches. At 40 minutes the call ends; writing the PCR after it is optional and never scored. Then you get the official-style grading form with every deduction tied to your own words.',
+           '模拟 EMALB 考站。考官念完派遣信息后，只回答你真正评估到或问到的内容——全程英文，和真实考试一样。你说，它不教。40 分钟到自动收卷；之后写 PCR 是选做、不算分。最后拿到官方格式的扣分表，每条扣分都对应你自己说过的话。')}
       <div class="notice" style="margin-top:10px">${bi('It grades what you say; the real examiner grades what you do. Narrate every action with specifics: "Radial pulse, 15 seconds times 4 — 92, strong and regular."',
         '它评你说的；真考官评你做的。所以每个动作都要说具体："Radial pulse, 15 seconds times 4 — 92, strong and regular."')}</div>
       <label class="chk" style="margin-top:10px"><input type="checkbox" id="exVoicePref" ${voiceOn() ? 'checked' : ''} ${SR || TTS ? '' : 'disabled'}/>
@@ -534,7 +534,7 @@ function drawLive(el) {
           ${SR ? `<label class="tiny muted" style="display:flex;align-items:center;gap:6px"><input type="checkbox" id="exHandsFree" ${handsFree() ? 'checked' : ''} ${voiceOn() ? '' : 'disabled'}/> 🎙 ${t('hands-free', '免手动对话')}</label>` : ''}
           ${inMock() ? '' : `<label class="tiny muted" style="display:flex;align-items:center;gap:6px"><input type="checkbox" id="exShowCred" ${showCred() ? 'checked' : ''}/> ✓ ${t('show what was recorded', '显示记到了什么')}</label>`}
         </span>
-        <button class="btn ghost" id="exEnd">${t('Hand-off done → write PCR', '交接完毕 → 写 PCR')}</button>
+        <button class="btn ghost" id="exEnd">${t('Hand-off done → end the call', '交接完毕 → 结束出车')}</button>
       </div>
     </div>`;
   renderChat(el);
@@ -645,7 +645,7 @@ async function candidateSays(el, text, meta) {
   if (run.phase === 'live' && conv.state === 'speaking') convListen(el);
 }
 function timeUp(el) {
-  const l = { t: EXAM_MS, role: 'examiner', text: 'Time. The scenario is over. Please complete your patient care report.' };
+  const l = { t: EXAM_MS, role: 'examiner', text: 'Time. The scenario is over.' };
   run.log.push(l); speak([l]);
   endCall(el, true);
 }
@@ -657,16 +657,23 @@ function endCall(el, timed) {
 const PCR_FIELDS = [['cc', 'Chief complaint'], ['hxcc', 'History of chief complaint'], ['pmhx', 'Past medical history'], ['meds', 'Medications'], ['allergies', 'Allergies'],
   ['vitals', 'Vital signs (all sets, with times)'], ['treatments', 'Treatments / protocols (with times, doses, routes)'], ['findings', 'Physical findings'], ['narrative', 'Narrative']];
 let pcrTick = null;
+// The PCR is optional practice: it never changes the score (2026-12-08 — sometimes a student only wants the scenario itself).
+const pcrWritten = p => PCR_FIELDS.some(([k]) => p && String(p[k] || '').trim());
 function drawPcr(el) {
   el.innerHTML = `
     <div class="card">
-      <div class="timer-bar"><span>📝 PCR <b id="pcrClock">05:00</b></span><span class="tiny" style="margin-left:auto">${t('5 minutes, like the real exam', '5 分钟，和真实考试一样')}</span></div>
+      <div class="timer-bar"><span>📝 PCR <b id="pcrClock">05:00</b></span><span class="tiny" style="margin-left:auto">${t('optional · not scored', '选做 · 不算分')}</span></div>
+      ${bi('The call is over. The PCR is optional and never changes your score — skip it if you only want to practise the scenario. If you write one (5 minutes, like the real exam), your results show which fields are missing and anything that does not match the call.',
+           '出车结束。PCR 是选做，写不写都不影响分数——只想练场景就直接跳过。想练 PCR 就写（限时 5 分钟，和真考一样），出成绩时会告诉你漏了哪些栏、哪里和现场对不上。')}
+      <div class="btn-row" id="pcrSkipRow"${pcrWritten(run.pcr) ? ' style="display:none"' : ''}><button class="btn big" id="pcrSkip">${t('Skip the PCR → see my score', '跳过 PCR，直接出成绩')}</button></div>
       ${PCR_FIELDS.map(([k, label]) => `<label class="pcr-field"><span>${label}</span><textarea data-pcr="${k}" rows="${k === 'narrative' ? 4 : 2}">${esc(run.pcr[k] || '')}</textarea></label>`).join('')}
-      <div class="btn-row"><button class="btn big" id="pcrSubmit">${t('Submit PCR & get graded', '交 PCR，出成绩')}</button></div>
+      <div class="btn-row"><button class="btn big" id="pcrSubmit">${t('Submit the PCR → see my score', '交 PCR，出成绩')}</button></div>
     </div>`;
-  el.querySelectorAll('[data-pcr]').forEach(ta => ta.oninput = () => { run.pcr[ta.dataset.pcr] = ta.value; persist(false); });
+  const skipRow = el.querySelector('#pcrSkipRow');
+  el.querySelectorAll('[data-pcr]').forEach(ta => ta.oninput = () => { run.pcr[ta.dataset.pcr] = ta.value; skipRow.style.display = pcrWritten(run.pcr) ? 'none' : ''; persist(false); });
   const submit = () => { clearInterval(pcrTick); finish(el); };
   el.querySelector('#pcrSubmit').onclick = submit;
+  el.querySelector('#pcrSkip').onclick = () => { run.pcr = {}; persist(false); submit(); };
   clearInterval(pcrTick);
   pcrTick = setInterval(() => {
     const c = document.getElementById('pcrClock'); if (!c) { clearInterval(pcrTick); return; }
@@ -735,6 +742,25 @@ function auditCard(r) {
       <div class="tiny">${esc(n.what)}</div>${n.quote ? `<div class="ex-ev">“${esc(n.quote)}”</div>` : ''}</div>`).join('')}
   </div>`;
 }
+// the PCR the candidate chose to write, with what is missing or does not match the call (notes only, never scored)
+function pcrNotes(pcrIn, r) {
+  const p = r && r.closing && r.closing.pcr;
+  if (!pcrWritten(pcrIn) || !p) return null;
+  const label = k => (PCR_FIELDS.find(f => f[0] === k) || [k, k])[1];
+  return { missing: (p.missingFields || []).map(label), mismatches: p.mismatches || [], scored: p.scored !== false };
+}
+function pcrCard(pcrIn, r) {
+  const rows = PCR_FIELDS.filter(([k]) => pcrIn && String(pcrIn[k] || '').trim());
+  if (!rows.length) return '';
+  const n = pcrNotes(pcrIn, r);
+  const notes = !n ? '' : `
+    ${n.scored ? '' : `<p class="tiny muted">${t('Not scored — these are notes for your practice only.', '不算分——只是给你练习用的提示。')}</p>`}
+    ${n.missing.length ? `<div class="ex-row"><b>${t('Empty fields', '空着的栏')}</b><div class="tiny">${n.missing.map(esc).join(', ')}</div></div>` : ''}
+    ${n.mismatches.map(m => `<div class="ex-row"><b>${t('Does not match the call', '和现场对不上')}</b><div class="tiny">${esc(m)}</div></div>`).join('')}
+    ${!n.missing.length && !n.mismatches.length ? `<p class="tiny">${t('Nothing missing, and nothing that contradicts the call.', '没有漏栏，也没有和现场矛盾的地方。')}</p>` : ''}`;
+  return `<div class="card"><h3 style="margin-top:0">📝 ${t('Your PCR', '你的 PCR')}</h3>${notes}
+    ${rows.map(([k, label]) => `<div class="ex-row"><b>${label}</b><div class="tiny" style="white-space:pre-wrap">${esc(pcrIn[k].trim())}</div></div>`).join('')}</div>`;
+}
 function drawResult(el) {
   const r = run.result, f = r.form, fb = r.feedback;
   const zh = S.lang !== 'en';
@@ -752,6 +778,7 @@ function drawResult(el) {
     </div>
     ${formCards(r, zh)}
     ${auditCard(r)}
+    ${pcrCard(run.pcr, r)}
     <div class="card"><h3 style="margin-top:0">${t("Examiner's verbal feedback", '考官口头反馈')}</h3><p>${esc(fb.examinerFeedbackEn)}</p>
       ${TTS ? `<div class="btn-row"><button class="btn ghost" id="exReadFb">🔊 ${t('Read it to me', '读给我听')}</button></div>` : ''}</div>
     <details class="acc card"><summary>${ico('cap')} ${t('Coach debrief (not part of the real exam)', '教练复盘（真实考试没有这个）')}</summary>
@@ -840,7 +867,16 @@ function recText(rec) {
     if (an.length) { L.push('', '==== SECOND LOOK AT THE WHOLE CALL ===='); for (const n of an) L.push(`${n.kind === 'credited' ? '+ credited' : '- removed'} [${fmt(n.t)}] ${n.what}${n.quote ? ' - "' + n.quote + '"' : ''}`); }
   }
   const pcr = PCR_FIELDS.filter(([k]) => rec.pcr && (rec.pcr[k] || '').trim());
-  if (pcr.length) { L.push('', '==== PCR ===='); for (const [k, label] of pcr) L.push(`${label}: ${rec.pcr[k].trim()}`); }
+  if (pcr.length) {
+    L.push('', '==== PCR ====');
+    const n = pcrNotes(rec.pcr, rec.result);
+    if (n) {
+      if (!n.scored) L.push('(not scored - notes only)');
+      if (n.missing.length) L.push('Empty fields: ' + n.missing.join(', '));
+      for (const m of n.mismatches) L.push('Does not match the call: ' + m);
+    }
+    for (const [k, label] of pcr) L.push(`${label}: ${rec.pcr[k].trim()}`);
+  }
   const fb = rec.result && rec.result.feedback;
   if (fb) {
     L.push('', '==== EXAMINER FEEDBACK ====', fb.examinerFeedbackEn || '');
@@ -863,7 +899,6 @@ export async function renderExaminerLog(el, sid) {
   if (!rec) { el.innerHTML = `${back}<div class="card"><p>${t('This record is no longer on this device.', '这台设备上已经没有这条记录了。')}</p></div>`; return; }
   const st = recStatus(rec), zh = S.lang !== 'en', fb = rec.result && rec.result.feedback;
   const said = rec.log.filter(l => l.role === 'candidate');
-  const pcr = PCR_FIELDS.filter(([k]) => rec.pcr && (rec.pcr[k] || '').trim());
   el.innerHTML = `${back}
     <div class="card">
       <h2 style="margin-top:0">${esc(rec.title)}</h2>
@@ -902,7 +937,7 @@ export async function renderExaminerLog(el, sid) {
       }).join('')}</div>
     </div>
     ${rec.result ? formCards(rec.result, zh) + auditCard(rec.result) : `<div class="notice">${bi('This station was not graded, so there is no grading form — only the conversation above.', '这一场没有打分，所以没有扣分表——只有上面的对话。', 'span')}</div>`}
-    ${pcr.length ? `<div class="card"><h3 style="margin-top:0">📝 PCR</h3>${pcr.map(([k, label]) => `<div class="ex-row"><b>${label}</b><div class="tiny" style="white-space:pre-wrap">${esc(rec.pcr[k].trim())}</div></div>`).join('')}</div>` : ''}
+    ${pcrCard(rec.pcr, rec.result)}
     ${fb ? `<div class="card"><h3 style="margin-top:0">${t("Examiner's verbal feedback", '考官口头反馈')}</h3><p>${esc(fb.examinerFeedbackEn || '')}</p>
       ${fb.coachDebriefEn ? `<h4 class="ex-sec">${t('Coach debrief', '教练复盘')}</h4><p>${esc(zh ? fb.coachDebriefZh || fb.coachDebriefEn : fb.coachDebriefEn)}</p>` : ''}</div>` : ''}`;
   const msg = el.querySelector('#lgMsg'), text = () => recText(rec);

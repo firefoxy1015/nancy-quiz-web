@@ -114,7 +114,16 @@ def test_closing_deductions():
          'pcr': {'submitted': True, 'missingFields': ['meds', 'allergies', 'vitals'], 'mismatches': []}}
     r = engine.score(s, 'pcp', e, 22 * M, closing=c)
     w = {x['itemId']: x['weight'] for x in r['rows']}
-    assert w['notification'] == 5 and w['hand-off-report'] == 3 and w['documentation'] == 3
+    assert w['notification'] == 5 and w['hand-off-report'] == 3 and 'documentation' not in w   # the PCR is never scored
+
+
+def test_pcr_is_optional_and_never_scored():
+    s, e, c = perfect()
+    for pcr in ({'submitted': False, 'missingFields': [], 'mismatches': []},
+                {'submitted': True, 'missingFields': ['meds', 'allergies', 'vitals', 'cc'], 'mismatches': ['meds: PCR says metoprolol vs patient said ramipril only']}):
+        c['pcr'] = pcr
+        r = engine.score(s, 'pcp', e, 22 * M, closing=c)
+        assert r['score'] == 100 and not [x for x in r['rows'] if x['itemId'] == 'documentation'], r['rows']
 
 
 def test_quality_pick_only_official_strings():

@@ -45,7 +45,7 @@ def _try(ch, fn):
     """One attempt on one channel. A failure marks the channel as down for a while, so the next calls go straight to the next one."""
     try:
         return fn(ch['client'])
-    except anthropic.AuthenticationError:
+    except (anthropic.AuthenticationError, anthropic.PermissionDeniedError):   # bad key, or its plan has run out (403 SUBSCRIPTION_NOT_FOUND)
         _dead[ch['name']] = time.time() + 600; raise
     except anthropic.RateLimitError as e:
         _dead[ch['name']] = time.time() + (1800 if _daily(e) else 60); raise

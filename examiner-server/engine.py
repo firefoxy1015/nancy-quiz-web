@@ -974,18 +974,8 @@ def score(sheet, track, events, end_ms, closing=None, quality=None):
             form.add('hand-off-report', 3, 'Fails to provide critical information in a record or report potentially detrimental to patient care', {'t': h.get('t', end_ms), 'quote': 'missing: ' + ', '.join(crit)})
         elif miss:
             form.add('hand-off-report', 1, 'Failure to provide non-critical information in a record or report', {'t': h.get('t', end_ms), 'quote': 'missing: ' + ', '.join(miss)})
-    p = c.get('pcr') or {}
-    if not p.get('submitted'):
-        form.add('documentation', 5, 'Deduction if the candidate does not submit a PCR', {'t': end_ms})
-    else:
-        mf = p.get('missingFields') or []
-        mm = [x for x in (p.get('mismatches') or []) if len(x) > 12 and (':' in x or '\u2014' in x or '-' in x) and not same_figures(x)]
-        if len(mf) >= 3:
-            form.add('documentation', 3, 'Deduction if the candidate misses significant data fields that are relevant to the simulation (e.g. missing three or more data fields)', {'t': end_ms, 'quote': 'missing: ' + ', '.join(mf)})
-        elif mm:
-            form.add('documentation', 3, "Deduction if the data entered does not match what occurred in the simulation (e.g. medications and allergies don't match between the scenario and the documentation)", {'t': end_ms, 'quote': '; '.join(mm)[:200]})
-        elif mf:
-            form.add('documentation', 1, 'Deduction if the candidate submits a PCR but it contains minor deficiencies (e.g. missing one or two data fields that are relevant to the simulation)', {'t': end_ms, 'quote': 'missing: ' + ', '.join(mf)})
+    # The PCR is optional practice and never scored (site owner, 2026-12-08: "sometimes students only want to practise the
+    # scenario itself"). A PCR that was written still gets its missing fields / mismatches back, as notes outside the form.
 
     # 8. LLM quality picks (constrained to official strings; never raises a level the engine already set)
     for q in quality or []:
