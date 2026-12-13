@@ -1,8 +1,8 @@
 // Call Questions offline support. Everything is saved on first visit and served from the phone,
 // so the app opens instantly with or without signal. A new build has a new cache name and replaces the old one.
-const CACHE = 'calls-2945dcc701';
+const CACHE = 'calls-206aca6334';
 const SHELL = ["./", "./index.html", "./manifest.webmanifest", "./icon-192.png", "./icon-180.png", "./icon-512.png", "./fonts/atkinson-hyperlegible-400.woff2", "./fonts/atkinson-hyperlegible-700.woff2", "./fonts/barlow-condensed-600.woff2", "./fonts/barlow-condensed-700.woff2", "./hb.bin"];
-const STAMP = "13 Dec 2026 13:44";
+const STAMP = "13 Dec 2026 15:11";
 // 2026-12-13: the site's cache can keep handing out the last build for some minutes after a new one is published.
 // So each file is asked for under an address no cache has seen yet (?v=this build), and the page has to be this
 // build's page (it carries the stamp). If it is not, the install fails and is tried again at the next check,

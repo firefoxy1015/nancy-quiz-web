@@ -171,6 +171,16 @@ body.docked.think{padding-bottom:calc(136px + env(safe-area-inset-bottom,0px))}
 .sheet .dxdo li{display:flex;gap:9px;align-items:baseline;padding:6px 0;border-top:1px solid var(--line);font-size:18px;line-height:1.28}
 .sheet .dxdo .lv{flex:none;width:44px;text-align:center;border:1px solid var(--line);border-radius:5px;font-family:var(--display);font-size:13.5px;font-weight:700;letter-spacing:.05em;line-height:1.5;color:var(--muted)}
 .sheet .dxdo .lv.PCP{border-color:var(--accent);color:var(--accent)}
+.sheet .dxdo li.pt::before{content:"";flex:none;width:8px;height:8px;margin:0 3px;border-radius:50%;background:var(--accent);transform:translateY(-2px)}
+.sheet .dxdo.base li.pt::before{background:var(--muted)}
+.sheet .dxdo.base{margin:0 0 4px}
+.sheet .dxbase{margin:6px 0 0;border-top:1px solid var(--line)}
+.sheet .dxbase+.dxdo{margin-top:0}
+.sheet .dxbase summary{display:flex;align-items:center;gap:8px;min-height:40px;font-size:16px;color:var(--muted);cursor:pointer;list-style:none}
+.sheet .dxbase summary::-webkit-details-marker{display:none}
+.sheet .dxbase summary::after{content:"+";margin-left:auto;width:26px;text-align:center;border:1px solid var(--line);border-radius:6px;font-family:var(--display);font-size:17px;line-height:24px}
+.sheet .dxbase[open] summary::after{content:"\2212"}
+.sheet .dxbase summary b{font-family:var(--display);font-weight:700;color:var(--fg)}
 .sheet .dxdo li.warn{color:var(--flag);font-weight:700}
 .sheet .dxdo li.warn .lv{border-color:var(--flag);background:var(--flag);color:var(--surface)}
 .sheet .dxnext{margin:8px 0;font-size:17px;line-height:1.35}
@@ -936,7 +946,7 @@ function home(){
   if(!adding)h+=notesHtml();
   if(!adding)h+='<p class="tsize"><span>Text size</span>'+[15,19,23].map(function(px,i){return '<button data-tz="'+i+'" aria-pressed="'+(zoomLv===i)+'" style="font-size:'+px+'px" aria-label="Text size '+(i+1)+' of 3">A</button>'}).join("")+'</p>';
   if(!adding)h+='<div class="hbbar"><button data-go="hb" data-keep><span>Ask the handbook<small>中文 or English · guidelines, procedures, drugs</small></span></button></div>';
-  h+='<p class="foot">On a card: every tile is a point to ask; the small words under it are what to ask next. Tap it when you have asked it, tap again if the answer is yes, hold it for the words to say. A YES also shows what the answers may point to (Think) and what the BCEHS guideline has a FR, EMR or PCP do: a prompt, not a diagnosis. A memory aid for history-taking, checked against the BCEHS Clinical Practice Guidelines as published 26 Nov 2026. It does not replace the guidelines or your own assessment.</p>';
+  h+='<p class="foot">On a card: every tile is a point to ask; the small words under it are what to ask next. Tap it when you have asked it, tap again if the answer is yes, hold it for the words to say. A YES also shows what the answers may point to (Think) and what the BCEHS guideline has a PCP do: a prompt, not a diagnosis. A memory aid for history-taking, checked against the BCEHS Clinical Practice Guidelines as published 26 Nov 2026. It does not replace the guidelines or your own assessment.</p>';
   app.innerHTML=h;
   var s=document.getElementById("search");
   s.addEventListener("input",function(){query=s.value;document.getElementById("list").innerHTML=list(query.trim().toLowerCase())});
@@ -1072,7 +1082,7 @@ function sheetMini(k){
   if(b&&b.getBoundingClientRect().bottom>sheetEl.getBoundingClientRect().top-8)b.scrollIntoView({block:"start"});
 }
 function hd(t){return '<div class="hd"><span class="k">'+t+'</span><button class="x" id="closesheet" aria-label="Close">×</button></div>'}
-// ---------- Think / Do: what the YES answers point to, and what the BCEHS guideline has a FR / EMR / PCP do ----------
+// ---------- Think / Do: what the YES answers point to, and what the BCEHS guideline has a PCP do (FR / EMR steps fold away) ----------
 // DXN id -> [name, 中文, guideline part] · GDO part -> {c: guideline code, t: its title, p: [[level, action]], w: [warnings]}
 // DXM card -> {point: "id:weight ...", "": conditions this call type is about}.  Source: content/dx/map.txt + content/do/*.json.
 /*DX-DATA (written by tools/merge_dx.py - do not edit by hand)*/
@@ -1106,7 +1116,11 @@ function dxBody(id,note){
   rank.forEach(function(r){if(r.id===id)me=r});
   var h='<p class="dxh">'+esc(n[0])+' <small>'+esc(n[1])+'</small></p>'+(note||"");
   if(me&&me.why.length>(note===undefined?0:1))h+='<p class="dxwhy">'+me.why.map(function(l){return '<span>'+esc(l)+'</span>'}).join("")+'</p>';
-  h+='<ul class="dxdo">'+g.p.map(function(p){return '<li><span class="lv '+p[0]+'">'+p[0]+'</span><span>'+esc(p[1])+'</span></li>'}).join("")+
+  var pt=function(p){return '<li class="pt"><span>'+esc(p[1])+'</span></li>'},
+    mine=g.p.filter(function(p){return p[0]==="PCP"}), base=g.p.filter(function(p){return p[0]!=="PCP"});
+  if(!mine.length){mine=base;base=[]}
+  if(base.length)h+='<details class="dxbase"><summary>FR / EMR steps first <b>'+base.length+'</b></summary><ul class="dxdo base">'+base.map(pt).join("")+'</ul></details>';
+  h+='<ul class="dxdo">'+mine.map(pt).join("")+
     g.w.map(function(w){return '<li class="warn"><span class="lv">!</span><span>'+esc(w)+'</span></li>'}).join("")+'</ul>';
   [].forEach.call(app.querySelectorAll(".cue"),function(b){labels[b.getAttribute("data-cue")]=b.getAttribute("data-label")});
   curIds.forEach(function(c){Object.keys(DXM[c]||{}).forEach(function(k){
@@ -1114,7 +1128,7 @@ function dxBody(id,note){
   if(nx.length)h+='<p class="dxnext"><b>Not asked yet</b>'+esc(nx.slice(0,6).join(" · "))+'</p>';
   var also=rank.filter(function(r){return r.id!==id}).slice(0,6);
   if(also.length)h+='<p class="dxalso"><span class="tl">Also</span>'+also.map(dxChip).join("")+'</p>';
-  return h+'<p class="srcl">Actions from BCEHS guideline '+esc(g.c+" "+g.t)+', by licence level. A prompt from your YES answers, not a diagnosis.</p>';
+  return h+'<p class="srcl">Actions from BCEHS guideline '+esc(g.c+" "+g.t)+(base.length?', PCP steps':'')+'. A prompt from your YES answers, not a diagnosis.</p>';
 }
 function dxSheet(id){if(!DXN[id])return; openSheet(hd("Think · Do")+dxBody(id)); sheetCue=null}
 
@@ -1787,7 +1801,7 @@ route();
 </script>
 <script>
 (function(){
-  var el=document.getElementById('offl'), V='13 Dec 2026 13:44';
+  var el=document.getElementById('offl'), V='13 Dec 2026 15:11';
   function say(t){el.textContent=t+' · Version '+V}
   if(!('serviceWorker' in navigator)||!window.isSecureContext){say('Offline use is not available in this browser');return}
   var had=!!navigator.serviceWorker.controller;
