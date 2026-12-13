@@ -344,6 +344,19 @@ body.docked{padding-bottom:calc(84px + env(safe-area-inset-bottom,0px))}
 .spo div.on{background:var(--yes-bg);border-color:var(--yes-line);color:var(--yes-fg)}
 .spo div.on small{color:inherit}
 .golink{display:block;width:100%;min-height:48px;margin-top:10px;border-radius:10px;border:1px solid var(--line);background:var(--surface);font-weight:700;font-size:16px}
+
+/* Neonatal Resuscitation Algorithm: decision boxes and their YES / NO arms */
+.nrpstep.dec{border-style:dashed;border-left-style:solid;border-left-color:var(--accent)}
+.nrpstep p{margin:0;font-size:16px;line-height:1.3;font-weight:700}
+.nrpstep .yn{margin-top:6px;padding:6px 8px;border-radius:8px;font-size:15px;line-height:1.3;font-weight:400;background:var(--bg);border:1px solid var(--line);color:var(--fg,inherit)}
+.nrpstep .yn b{display:inline-block;min-width:38px;font-family:var(--display);font-size:16px;letter-spacing:.05em}
+.nrpstep .yn.y b{color:#2E9E57}
+.nrpstep .yn.n b{color:#D2362F}
+.nrpstep .yn .sub{display:block;margin:4px 0 0 0;padding-left:10px;border-left:3px solid var(--line)}
+.nrpstep .tag{display:inline-block;margin-bottom:4px;padding:1px 7px;border-radius:6px;background:var(--accent);color:var(--bg);font-family:var(--display);font-size:14px;letter-spacing:.06em}
+.nrpstep.on .yn{color:#10161D;background:#FFFFFF}
+.spo.five{grid-template-columns:repeat(5,minmax(0,1fr))}
+.spo.five div{font-size:14px;padding:7px 2px}
 </style>
 </head>
 <body>
@@ -857,7 +870,7 @@ function gname(code){var n=typeof CPGN!=="undefined"&&CPGN[code]; return code.in
 function pops(d){return !!d.chg&&!/^if /i.test(d.chg)}   // a note that starts "If ..." has its own condition, so it does not pop up on a plain YES
 function gshort(code){return code.indexOf("DM:")===0?"drug monograph":code}
 
-function fiTile(){return '<div class="grp">Any call</div><div class="grid3"><button class="tile wide" data-go="fi" data-keep>Functional inquiry<small>Anything else? Head-to-toe points by body system</small></button></div><div class="tools2"><button class="tile tool" data-go="news2" data-keep>NEWS2 calculator<small>'+esc(n2Label())+'</small></button><button class="tile tool" data-go="sirs" data-keep>SIRS · sepsis<small>'+esc(sirsLabel())+'</small></button><button class="tile tool" data-go="simap" data-keep>Shock index · MAP<small>'+esc(vLabel())+'</small></button><button class="tile tool" data-go="rass" data-keep>RASS<small>'+esc(rassLabel())+'</small></button><button class="tile tool" data-go="pat" data-keep style="grid-column:1/-1">Child: PAT<small>'+esc(patLabel())+'</small></button><button class="tile tool" data-go="apgar" data-keep>Newborn: APGAR<small>'+esc(apgLabel())+'</small></button><button class="tile tool" data-go="nrp" data-keep>Newborn: first 60 s<small>'+esc(nrpLabel())+'</small></button></div>'}
+function fiTile(){return '<div class="grp">Any call</div><div class="grid3"><button class="tile wide" data-go="fi" data-keep>Functional inquiry<small>Anything else? Head-to-toe points by body system</small></button></div><div class="tools2"><button class="tile tool" data-go="news2" data-keep>NEWS2 calculator<small>'+esc(n2Label())+'</small></button><button class="tile tool" data-go="sirs" data-keep>SIRS · sepsis<small>'+esc(sirsLabel())+'</small></button><button class="tile tool" data-go="simap" data-keep>Shock index · MAP<small>'+esc(vLabel())+'</small></button><button class="tile tool" data-go="rass" data-keep>RASS<small>'+esc(rassLabel())+'</small></button><button class="tile tool" data-go="pat" data-keep style="grid-column:1/-1">Child: PAT<small>'+esc(patLabel())+'</small></button><button class="tile tool" data-go="apgar" data-keep>Newborn: APGAR<small>'+esc(apgLabel())+'</small></button><button class="tile tool" data-go="nrp" data-keep>Newborn: resus<small>'+esc(nrpLabel())+'</small></button></div>'}
 function tile(id){return '<button class="tile" data-go="'+id+'">'+esc(SN[id])+'</button>'}
 function list(q){
   var h="";
@@ -1470,33 +1483,45 @@ function apgarPage(){
   });
   h+='<div class="how"><b>What the total means</b>7–10 routine care · 4–6 needs help and close watching · 0–3 resuscitate now.</div>';
   h+='<div class="pts"><b>Keep in mind</b><ul><li>The score never decides resuscitation. Breathing, heart rate and colour do: start first, score after.</li><li>Score at 1 minute and at 5 minutes. Below 7 at 5 minutes: score again every 5 minutes, up to 20 minutes.</li><li>Pulse: brachial artery or the base of the cord; a stethoscope is more accurate. Count 6 seconds × 10.</li><li>Blue hands and feet with a pink body is common at 1 minute: that is 1 for Appearance.</li><li>Baby being ventilated: stop for a few seconds to see the baby\'s own breathing before you score Respiration.</li></ul></div>';
-  h+='<button class="golink" data-go="nrp">Newborn: first 60 seconds ›</button>';
+  h+='<button class="golink" data-go="nrp">Newborn: resuscitation algorithm ›</button>';
   h+='<p class="src">Rows and bands: AET module "APGAR Assessment for Primary Care Paramedics". APGAR at 1 and 5 minutes: BCEHS guideline L02 Normal Labour and Delivery. It does not replace your own judgment.</p>';
   app.innerHTML=h;
 }
 
-// ---------- Tool: the newborn's first 60 seconds, by the clock (BCEHS M09 / L02; step order = the NRP algorithm M09 uses) ----------
-var NRPS=[
- ["0 s","Birth: note the time",["Term? Good tone? Breathing or crying?","All yes: skin to skin on the mother, dry, toque, keep warm. Cord: wait at least 2 minutes","Any no (floppy, limp, not breathing or crying): resuscitation area, carry on below"]],
- ["0–30 s","Warm, dry, stimulate, open the airway",["Dry and take the wet towels away; toque on","Preterm or needing resuscitation: food-grade plastic bag up to the neck (nothing tied round the neck)","Stimulate: rub the back, flick the soles","Head neutral (small roll under the shoulders)","Suction mouth then nose only if blocked, or meconium in a baby who is not vigorous"]],
- ["30 s","Check",["Breathing, or apnea / gasping?","Heart rate: stethoscope or the base of the cord, 6 seconds × 10","Tone"]],
- ["By 60 s","Breathe for the baby",["Apnea, gasping, or heart rate below 100: bag-valve-mask on ROOM AIR","40–60 breaths a minute: breathe, two, three. Only a gentle chest rise","SpO₂ probe on the RIGHT hand","Cord: delay clamping at least 60 seconds; dry, stimulate and assess during the wait"]],
- ["No rise","Chest not rising",["Mask seal","Reposition the head","Suction mouth and nose","Open the mouth","A little more pressure","PCP: supraglottic airway; use PEEP"]],
- ["After 30 s","Of breaths that move the chest: heart rate again",["100 or more and breathing: stop ventilating, keep watching","60–99: keep ventilating","Below 60: compressions 3 : 1 with 100% oxygen (90 compressions + 30 breaths a minute)","Two thumbs on the lower third of the sternum, fingers round the back, one third of the chest depth","Heart rate again after 60 seconds of compressions"]]];
-var NRPSP=[["1 min","60–65%"],["2 min","65–70%"],["3 min","70–75%"],["4 min","75–80%"],["5 min","80–85%"],["10 min","85–95%"]];
+// ---------- Tool: Neonatal Resuscitation Algorithm (BCEHS M09 picture, word for word), with a clock from the birth ----------
+// Each entry is one box of the algorithm, top to bottom. "i" = information box (its lines); "d" = decision box
+// (its lines, then what the chart's YES arm and NO arm lead to). Wording and order are the chart's.
+var NRPALG=[
+ {i:["Antenatal counseling","Team briefing","Equipment check"]},
+ {i:["Birth","Initiate cord management plan"]},
+ {d:["Term gestation?","Good tone?","Normal breathing or crying?"],
+  y:"Skin to skin with parent · Routine care · Maintain normal temperature · Ongoing evaluation", n:"↓ next box"},
+ {tag:"1 MINUTE",i:["Warm and maintain normal temperature","Dry","Position","Stimulate and clear airway if needed"]},
+ {d:["Apnea or gasping?","AND/OR","HR <100/min?"], y:"↓ next box",
+  n:"Labored breathing or persistent cyanosis?",
+  nsub:["<b>NO</b> Skin to skin with parent · Routine care · Maintain normal temperature · Ongoing evaluation",
+        "<b>YES</b> Pulse oximeter · Oxygen if needed · Consider PPV → Postresuscitation care · Communicate with family · Ongoing evaluation"]},
+ {tag:"1 MINUTE",i:["Ventilate (30-60 bpm)","Pulse oximeter","Cardiac monitor"]},
+ {d:["HR <100/min?"], y:"↓ next box", n:"Postresuscitation care · Communicate with family · Ongoing evaluation"},
+ {i:["Ventilation corrective steps","Consider intubation or supraglottic airway"]},
+ {d:["HR <60/min?"], y:"↓ next box", n:"↑ back to “HR <100/min?”"},
+ {i:["Intubate or supraglottic airway","CPR 3:1","100% oxygen","UVC or IO"]},
+ {d:["HR <60/min?"], y:"↓ next box", n:"↑ back to “HR <100/min?”"},
+ {i:["UVC or IO epinephrine every 3-5 minutes","If HR remains <60/min, consider:","• hypovolemia","• pneumothorax"]}];
+var NRPSP=[["2 mins","65%-70%"],["3 mins","70%-75%"],["4 mins","75%-80%"],["5 mins","80%-85%"],["10 mins","85%-95%"]];
 var nrpTimer=null;
 function nrpSecs(){return tools.nrp&&tools.nrp.t0?Math.max(0,Math.floor((Date.now()-tools.nrp.t0)/1000)):null}
 function nrpClockTime(ms){var d=new Date(ms), p=function(n){return (n<10?"0":"")+n}; return p(d.getHours())+":"+p(d.getMinutes())+":"+p(d.getSeconds())}
-function nrpLabel(){var sec=nrpSecs(); return sec==null?"By the clock: warm, dry, breathe":"Born "+nrpClockTime(tools.nrp.t0)}
-function nrpStage(sec){return sec==null?-1:sec<30?1:sec<45?2:sec<120?3:-1}
-function nrpSpIdx(sec){if(sec==null)return -1; var m=sec/60; return m<2?0:m<3?1:m<4?2:m<5?3:m<10?4:5}
+function nrpLabel(){var sec=nrpSecs(); return sec==null?"BCEHS algorithm, by the clock":"Born "+nrpClockTime(tools.nrp.t0)}
+function nrpStage(sec){return sec==null?-1:sec<60?3:sec<120?5:-1}       // the two boxes inside the chart's "1 MINUTE" bracket
+function nrpSpIdx(sec){if(sec==null)return -1; var m=sec/60; return m<3?0:m<4?1:m<5?2:m<10?3:4}
 function nrpClock(){
   var sec=nrpSecs();
   if(sec==null)return '<button id="nrpstart">Baby is out: start the clock</button>';
   var m=Math.floor(sec/60), ss=sec%60, tm=m+":"+(ss<10?"0":"")+ss, sp=NRPSP[nrpSpIdx(sec)];
-  var msg=sec<30?"Warm, dry, stimulate, open the airway":sec<60?"Check breathing, heart rate, tone. Not breathing or below 100: ventilate by 60 s":
+  var msg=sec<60?"1 MINUTE: warm, dry, position, stimulate. Apnea, gasping or HR <100: ventilate":
     sec<300?"APGAR at 1 minute"+(sec<120?" now":" done?")+". Next APGAR at 5:00":sec<360?"APGAR at 5 minutes now":"Below 7 at 5 minutes: APGAR every 5 minutes, up to 20";
-  return '<div class="nrpclock" data-r="'+(sec<30?"":sec<60?"go":"late")+'"><b>'+tm+'</b><span>'+msg+'<small>Born '+nrpClockTime(tools.nrp.t0)+' · SpO₂ target now (right hand): '+sp[1]+'</small></span></div>';
+  return '<div class="nrpclock" data-r="'+(sec>=45&&sec<90?"go":"")+'"><b>'+tm+'</b><span>'+msg+'<small>Born '+nrpClockTime(tools.nrp.t0)+' · Target oxygen saturation '+(sec<120?"at 2 mins":"now")+': '+sp[1]+'</small></span></div>';
 }
 function nrpTick(){
   if(hash()!=="nrp"||nrpSecs()==null){clearInterval(nrpTimer); nrpTimer=null; return}
@@ -1505,21 +1530,31 @@ function nrpTick(){
   if(c.getAttribute("data-s")===key)return;
   c.setAttribute("data-s",key); c.innerHTML=nrpClock();
   var stg=nrpStage(sec), spi=nrpSpIdx(sec);
-  [].forEach.call(document.querySelectorAll(".nrpstep"),function(e,i){var was=e.className.indexOf(" on")>=0; e.className="nrpstep"+(i===stg?" on":"");
-    if(i===stg&&!was)e.scrollIntoView({block:"start",behavior:"smooth"})});      // the step that is due now comes up under the clock
+  [].forEach.call(document.querySelectorAll(".nrpstep"),function(e,i){var was=e.classList.contains("on"); e.classList.toggle("on",i===stg);
+    if(i===stg&&!was)e.scrollIntoView({block:"start",behavior:"smooth"})});      // the box that is due now comes up under the clock
   [].forEach.call(document.querySelectorAll(".spo div"),function(e,i){e.className=i===spi?"on":""});
+}
+function nrpBox(x,i,stg){
+  var h='<div class="nrpstep'+(x.d?" dec":"")+(i===stg?" on":"")+'">'+(x.tag?'<span class="tag">'+x.tag+'</span>':'');
+  h+=(x.d||x.i).map(function(l){return '<p>'+esc(l)+'</p>'}).join("");
+  if(x.d){
+    h+='<div class="yn y"><b>YES</b> '+esc(x.y)+'</div>';
+    h+='<div class="yn n"><b>NO</b> '+esc(x.n)+(x.nsub?x.nsub.map(function(l){return '<span class="sub">'+l+'</span>'}).join(""):"")+'</div>';
+  }
+  return h+'</div>';
 }
 function nrpPage(){
   curIds=[];
   var sec=nrpSecs(), stg=nrpStage(sec), spi=nrpSpIdx(sec);
-  var h='<div class="bar"><button class="back" data-go="" aria-label="All calls">‹</button><h2>Newborn: first 60 s</h2><button class="newpt" id="nrpclear">Clear</button></div>';
+  var h='<div class="bar"><button class="back" data-go="" aria-label="All calls">‹</button><h2>Newborn: resus</h2><button class="newpt" id="nrpclear">Clear</button></div>';
   h+='<div id="n2sum">'+nrpClock()+'</div>';
-  NRPS.forEach(function(r,i){h+='<div class="nrpstep'+(i===stg?" on":"")+'"><h3><i>'+esc(r[0])+'</i>'+esc(r[1])+'</h3><ul>'+r[2].map(function(x){return '<li>'+esc(x)+'</li>'}).join("")+'</ul></div>'});
-  h+='<div class="grp" style="margin-top:16px">SpO₂ target after birth · right hand</div><div class="spo">'+NRPSP.map(function(x,i){return '<div'+(i===spi?' class="on"':'')+'>'+x[1]+'<small>'+x[0]+'</small></div>'}).join("")+'</div>';
-  h+='<div class="how"><b>Normal newborn</b>Heart rate 120–160 · breathing 35–60 a minute · axilla 36.5–37.5 °C.</div>';
-  h+='<div class="pts"><b>Keep in mind</b><ul><li>Ventilation is the treatment. Most babies who need help only need effective breaths.</li><li>Cold kills: warm room, ambulance heater on, hat, dry towels, plastic bag for the preterm baby.</li><li>Routine suction is no longer recommended.</li><li>Resuscitate any newborn with signs of life, or when the gestation is believed to be 22 weeks or more. Stopping: with CliniCall and the family.</li><li>Convey early to the closest hospital with a birthing centre; ask for more hands (ACP: advanced airway, epinephrine).</li></ul></div>';
+  h+='<div class="grp" style="margin-top:12px">Neonatal Resuscitation Algorithm</div>';
+  NRPALG.forEach(function(x,i){h+=nrpBox(x,i,stg)});
+  h+='<div class="grp" style="margin-top:16px">Target Oxygen Saturation</div><div class="spo">'+NRPSP.map(function(x,i){return '<div'+(i===spi?' class="on"':'')+'>'+x[1]+'<small>'+x[0]+'</small></div>'}).join("")+'</div>';
+  h+='<p class="src" style="margin-top:8px">PPV: positive pressure ventilation; HR, heart rate; UVC, umbilical venous catheter; and IO, intraosseous.</p>';
+  h+='<div class="pts"><b>From the guideline text (M09, L02)</b><ul><li>Resuscitate with room air, aiming for the saturations above. SpO₂ probe on the right hand.</li><li>Delay cord clamping at least 60 seconds for all; dry, stimulate and assess during the wait.</li><li>Hat on; preterm or needing resuscitation: food-grade plastic bag up to the neck. Axilla 36.5–37.5 °C. Ambulance heater on.</li><li>Routine suction is no longer recommended. Suction frank meconium you can see, more thoroughly if the baby is not vigorous.</li><li>PCP: supraglottic airway, PEEP. ACP: intubation, IO access (only above 3 kg), epinephrine. UVC is CCP / Infant Transport Team.</li><li>Resuscitate any newborn with signs of life, or gestation believed above 22 weeks. Stopping: with CliniCall and the family.</li><li>Convey to the closest appropriate birthing-centre hospital; ask early for more resources.</li><li>APGAR at 1 and 5 minutes (L02).</li></ul></div>';
   h+='<button class="golink" data-go="apgar">Newborn: APGAR score ›</button>';
-  h+='<p class="src">BCEHS guidelines M09 Neonatal Resuscitation and L02 Normal Labour and Delivery (cord, warmth, suction, room air, SpO₂ targets, vital signs). The order of the steps is the Neonatal Resuscitation Program (NRP) algorithm that M09 follows; ventilation rate and the 3 : 1 ratio are NRP\'s. It does not replace the guideline or your own judgment.</p>';
+  h+='<p class="src">Boxes, wording and the saturation table: BCEHS Neonatal Resuscitation Algorithm in guideline M09 (adapted from American Heart Association and American Academy of Pediatrics for BCEHS internal use). The points under it are from the text of M09 Neonatal Resuscitation and L02 Normal Labour and Delivery. It does not replace the guideline or your own judgment.</p>';
   app.innerHTML=h;
   if(nrpTimer){clearInterval(nrpTimer); nrpTimer=null}
   if(sec!=null)nrpTimer=setInterval(nrpTick,250);
@@ -1600,7 +1635,7 @@ document.addEventListener("click",function(e){
     [].forEach.call(t.parentNode.children,function(b){b.setAttribute("aria-pressed",b===t&&ao[ak[0]]!=null?"true":"false")}); document.getElementById("n2sum").innerHTML=apgSum(); document.getElementById("apgsegs").innerHTML=apgSegs()}
   else if(t.hasAttribute("data-apt")){var at=apgState(), av=+t.getAttribute("data-apt"); if(at.t!==av){at.t=av; save(); apgarPage(); window.scrollTo(0,0)}}
   else if(t.id==="apgclear"){delete tools.apgar; save(); apgarPage(); window.scrollTo(0,0)}
-  else if(t.id==="nrpstart"){tools.nrp={t0:Date.now()}; save(); nrpPage()}
+  else if(t.id==="nrpstart"){tools.nrp={t0:Date.now()}; save(); nrpPage(); var on1=document.querySelector(".nrpstep.on"); if(on1)on1.scrollIntoView({block:"start",behavior:"smooth"})}
   else if(t.id==="nrpclear"){if(!tools.nrp||t.getAttribute("data-sure")){delete tools.nrp; save(); nrpPage(); window.scrollTo(0,0)} else {t.setAttribute("data-sure","1"); t.textContent="Sure?"}}
   else if(t.id==="hbgo"){var pw=document.getElementById("hbpw").value; if(pw)hbUnlock(pw)}
   else if(t.id==="hbclear"){hbQuery=""; hbOpen={}; hbPage()}
@@ -1621,7 +1656,7 @@ route();
 </script>
 <script>
 (function(){
-  var el=document.getElementById('offl'), V='13 Dec 2026 10:54';
+  var el=document.getElementById('offl'), V='13 Dec 2026 11:04';
   function say(t){el.textContent=t+' · Version '+V}
   if(!('serviceWorker' in navigator)||!window.isSecureContext){say('Offline use is not available in this browser');return}
   var had=!!navigator.serviceWorker.controller;
