@@ -946,7 +946,7 @@ function home(){
   if(!adding)h+=notesHtml();
   if(!adding)h+='<p class="tsize"><span>Text size</span>'+[15,19,23].map(function(px,i){return '<button data-tz="'+i+'" aria-pressed="'+(zoomLv===i)+'" style="font-size:'+px+'px" aria-label="Text size '+(i+1)+' of 3">A</button>'}).join("")+'</p>';
   if(!adding)h+='<div class="hbbar"><button data-go="hb" data-keep><span>Ask the handbook<small>中文 or English · guidelines, procedures, drugs</small></span></button></div>';
-  h+='<p class="foot">On a card: every tile is a point to ask; the small words under it are what to ask next. Tap it when you have asked it, tap again if the answer is yes, hold it for the words to say. A YES also shows what the answers may point to (Think) and what the BCEHS guideline has a PCP do: a prompt, not a diagnosis. A memory aid for history-taking, checked against the BCEHS Clinical Practice Guidelines as published 26 Nov 2026. It does not replace the guidelines or your own assessment.</p>';
+  h+='<p class="foot">On a card: every tile is a point to ask; the small words under it are what to ask next. Tap it when you have asked it, tap again if the answer is yes, hold it for the words to say. A YES lights the Think row at the bottom: what the answers may point to. Tap a name there for what the BCEHS guideline has a PCP do: a prompt, not a diagnosis. A memory aid for history-taking, checked against the BCEHS Clinical Practice Guidelines as published 26 Nov 2026. It does not replace the guidelines or your own assessment.</p>';
   app.innerHTML=h;
   var s=document.getElementById("search");
   s.addEventListener("input",function(){query=s.value;document.getElementById("list").innerHTML=list(query.trim().toLowerCase())});
@@ -1146,7 +1146,7 @@ function cueSheet(k,call,label,mode){
   var d=det(call,k), st=done[k]||0;
   var chg=d.chg?'<p class="chg"><b>What it changes</b>'+esc(d.chg)+(d.csrc?' <small>(BCEHS '+esc(gname(d.csrc))+')</small>':'')+'</p>':'';
   var say='<p class="say">'+esc(d.say||label)+'</p>'+(d.zh?'<p class="zh">'+esc(d.zh)+'</p>':'')+(d.fu?'<p class="fu"><b>Then ask</b>'+esc(d.fu)+'</p>':'');
-  var hot=mode==="yes"?dxHot(call,k):[];
+  var hot=[];   // a YES only lights the Think row; the Think / Do sheet opens from a chip
   var note=d.chg?'<p class="chg tight">'+esc(d.chg)+(d.csrc?' <small>('+esc(gshort(d.csrc))+')</small>':'')+'</p>':'';
   var h=hd(hot.length?'Think · Do':esc(label))+(hot.length?dxBody(hot[0],note):mode==="yes"?chg+say:say+chg);
   if(d.src!==null&&!hot.length)h+='<p class="srcl">'+(d.src?'From BCEHS '+esc(gname(d.src)):'General practice — not in a BCEHS guideline')+'</p>';
@@ -1741,11 +1741,11 @@ document.addEventListener("click",function(e){
     k=t.getAttribute("data-cue"); q=t.getAttribute("data-call"); s=((done[k]||0)+1)%3;
     setCue(k,q,t.getAttribute("data-label"),s);
     // In question view the guideline note shows inside the yellow row; in short view it opens as a sheet.
-    if(s===2&&view!=="q"&&(pops(det(q,k))||dxHot(q,k).length))cueSheet(k,q,t.getAttribute("data-label"),"yes"); else hideSheet();
+    if(s===2&&view!=="q"&&pops(det(q,k)))cueSheet(k,q,t.getAttribute("data-label"),"yes"); else hideSheet();
   }
   else if(t.id==="viewbtn"){view=view==="q"?"s":"q"; try{localStorage.setItem("cq-view",view)}catch(err){} route()}
   else if(t.hasAttribute("data-set")&&sheetCue){s=+t.getAttribute("data-set"); q=sheetCue; setCue(q.k,q.c,q.l,s);
-    if(s===2&&view!=="q"&&(pops(det(q.c,q.k))||dxHot(q.c,q.k).length))cueSheet(q.k,q.c,q.l,"yes"); else hideSheet()}
+    if(s===2&&view!=="q"&&pops(det(q.c,q.k)))cueSheet(q.k,q.c,q.l,"yes"); else hideSheet()}
   else if(t.hasAttribute("data-dx"))dxSheet(t.getAttribute("data-dx"));
   else if(t.id==="closesheet")closeSheet();
   else if(t.id==="yesbtn")yesSheet();
@@ -1801,7 +1801,7 @@ route();
 </script>
 <script>
 (function(){
-  var el=document.getElementById('offl'), V='13 Dec 2026 15:11';
+  var el=document.getElementById('offl'), V='13 Dec 2026 15:14';
   function say(t){el.textContent=t+' · Version '+V}
   if(!('serviceWorker' in navigator)||!window.isSecureContext){say('Offline use is not available in this browser');return}
   var had=!!navigator.serviceWorker.controller;
