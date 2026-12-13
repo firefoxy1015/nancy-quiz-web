@@ -293,6 +293,27 @@ body.docked{padding-bottom:calc(84px + env(safe-area-inset-bottom,0px))}
 .pattab td.n{background:#CDEED9;color:#0C2E1C}
 .pattab td.a{background:#F6B0A8;color:#2E0906}
 .pattab tr.on td:first-child{background:var(--yes-bg);border-color:var(--yes-line);color:var(--yes-fg)}
+
+/* Ask the handbook */
+.hbbar{position:sticky;bottom:0;z-index:6;margin:14px -2px 0;padding:8px 2px calc(8px + env(safe-area-inset-bottom,0px));background:var(--bg)}
+.hbbar button{display:flex;align-items:center;gap:10px;width:100%;min-height:54px;padding:8px 14px;border:2px solid var(--accent);border-radius:14px;background:var(--surface);text-align:left;font-weight:700;font-size:17px;line-height:1.15}
+.hbbar button::before{content:"?";flex:none;width:30px;height:30px;border-radius:50%;background:var(--accent);color:var(--bg);font-family:var(--display);font-size:22px;line-height:30px;text-align:center}
+.hbbar small{display:block;font-weight:400;font-size:13px;color:var(--muted);margin-top:2px}
+.hbq{width:100%;box-sizing:border-box;margin-top:10px;min-height:54px;padding:8px 12px;border:2px solid var(--accent);border-radius:12px;background:var(--surface);color:var(--fg);font:700 19px var(--body)}
+.hbq:focus{outline:none}
+.hbmsg{margin:8px 0 0;font-size:14px;line-height:1.35;color:var(--muted)}
+.hbmsg button{margin:6px 6px 0 0;padding:7px 10px;border:1px solid var(--line);border-radius:999px;background:var(--surface);font-size:14px}
+.hbr{margin-top:10px;padding:10px 12px;border:1px solid var(--line);border-radius:12px;background:var(--surface)}
+.hbr h3{margin:0;font-size:16px;line-height:1.2}
+.hbr h3 i{font-style:normal;font-family:var(--display);font-size:15px;letter-spacing:.04em;color:var(--accent);margin-right:6px}
+.hbr h4{margin:2px 0 6px;font-family:var(--display);font-size:15px;font-weight:700;letter-spacing:.05em;text-transform:uppercase;color:var(--muted)}
+.hbr p{margin:5px 0 0;font-size:16px;line-height:1.35;overflow-wrap:anywhere}
+.hbr p.dim{color:var(--muted);font-size:15px}
+.hbr mark{background:var(--yes-bg);color:var(--yes-fg);border-radius:3px;padding:0 2px}
+.hbr .more{margin-top:8px;padding:6px 0;border:0;background:none;color:var(--accent);font-weight:700;font-size:14px;text-decoration:underline}
+.hbform{display:flex;gap:8px;margin-top:10px}
+.hbform input{flex:1;min-width:0;min-height:50px;padding:6px 10px;border:2px solid var(--line);border-radius:10px;background:var(--surface);color:var(--fg);font:400 17px var(--body)}
+.hbform button{flex:none;min-height:50px;padding:0 14px;border:0;border-radius:10px;background:var(--accent);color:var(--bg);font-weight:700;font-size:16px}
 </style>
 </head>
 <body>
@@ -835,6 +856,7 @@ function home(){
   h+='<div class="search"><input id="search" type="search" placeholder="Search — sob, od, mvc, stroke…" autocomplete="off" value="'+attr(query)+'"></div><div id="list">'+list(query.trim().toLowerCase())+'</div>';
   if(!adding)h+=notesHtml();
   if(!adding)h+='<p class="tsize"><span>Text size</span>'+[15,19,23].map(function(px,i){return '<button data-tz="'+i+'" aria-pressed="'+(zoomLv===i)+'" style="font-size:'+px+'px" aria-label="Text size '+(i+1)+' of 3">A</button>'}).join("")+'</p>';
+  if(!adding)h+='<div class="hbbar"><button data-go="hb" data-keep><span>Ask the handbook<small>中文 or English · guidelines, procedures, drugs</small></span></button></div>';
   h+='<p class="foot">On a card: every tile is a point to ask; the small words under it are what to ask next. Tap it when you have asked it, tap again if the answer is yes, hold it for the words to say. A memory aid for history-taking, checked against the BCEHS Clinical Practice Guidelines as published 26 Nov 2026. It does not replace the guidelines or your own assessment.</p>';
   app.innerHTML=h;
   var s=document.getElementById("search");
@@ -1192,10 +1214,205 @@ function patPage(){
   app.innerHTML=h;
 }
 
+// ---------- Ask the handbook: offline search of the saved BCEHS Handbook text ----------
+// hb.bin = 12-byte IV + AES-256-GCM( gzip( {docs:[{c,t,k,s:[[heading,[lines]]]}], zh:{中文:[english words]}} ) ).
+// The key comes from a password typed once on this phone (PBKDF2), then it is remembered here.
+var HB_SALT="OKxRqiSflw2ARKNP+YOUIQ==", HB_IT=250000, HB=null, hbBuf=null, hbQuery="", hbState="", hbOpen={};
+var HB_STOP="a an the of to in on at for and or is are was be do does did i you he she it we they my your this that these those what which who how when where why can could should would will with from by as if not no any there have has had me give given get use used using about into than then so much many tell show need want please".split(" ");
+// what people say -> what the handbook writes
+var HB_SYN={nitro:["nitroglycerin"],ntg:["nitroglycerin"],gtn:["nitroglycerin"],epi:["epinephrine"],adrenaline:["epinephrine"],asa:["acetylsalicylic","aspirin"],aspirin:["acetylsalicylic","aspirin"],
+ txa:["tranexamic"],narcan:["naloxone"],ventolin:["salbutamol"],albuterol:["salbutamol"],atrovent:["ipratropium"],gravol:["dimenhydrinate"],benadryl:["diphenhydramine"],tylenol:["acetaminophen"],paracetamol:["acetaminophen"],
+ advil:["ibuprofen"],motrin:["ibuprofen"],toradol:["ketorolac"],zofran:["ondansetron"],entonox:["nitrous","entonox"],penthrox:["methoxyflurane","penthrox"],versed:["midazolam"],ativan:["lorazepam"],valium:["diazepam"],
+ lasix:["furosemide"],haldol:["haloperidol"],decadron:["dexamethasone"],"solu-cortef":["hydrocortisone"],d10:["dextrose"],d10w:["dextrose"],d50:["dextrose"],sugar:["glucose","hypoglycemia"],
+ dose:["dose","dosage","dosing"],doses:["dose","dosage","dosing"],dosage:["dose","dosage","dosing"],dosing:["dose","dosage","dosing"],max:["maximum","max"],maximum:["maximum","max"],mg:["dose","dosage","mg"],
+ contra:["contraindication"],contraindication:["contraindication"],contraindications:["contraindication"],indication:["indication"],indications:["indication"],
+ kid:["pediatric","child"],kids:["pediatric","child"],child:["pediatric","child"],children:["pediatric","child"],peds:["pediatric"],paeds:["pediatric"],baby:["infant","neonate","pediatric"],infant:["infant","pediatric"],newborn:["neonate","newborn","neonatal"],
+ pregnant:["pregnancy","pregnant"],elderly:["older","geriatric","elderly"],sob:["dyspnea","shortness","breath"],cp:["chest","pain"],od:["overdose"],mi:["myocardial","infarction","stemi"],"heart attack":["myocardial","infarction","stemi"],
+ cva:["stroke"],tia:["stroke","tia"],seizing:["seizure"],seizures:["seizure"],fit:["seizure"],bp:["blood","pressure"],hr:["heart","rate"],rr:["respiratory","rate"],sats:["saturation","spo2"],o2:["oxygen"],
+ iv:["intravenous","iv"],io:["intraosseous","io"],im:["intramuscular","im"],sl:["sublingual","sl"],neb:["nebulized","nebulizer"],anaphylaxis:["anaphylaxis"],allergy:["anaphylaxis","allergic"],allergic:["anaphylaxis","allergic"],
+ asthma:["asthma","bronchospasm"],copd:["copd","obstructive"],chf:["heart","failure","pulmonary","edema"],arrest:["cardiac","arrest"],cpr:["cpr","resuscitation"],ecg:["ecg","12-lead"],ekg:["ecg","12-lead"],tourniquet:["tourniquet"],
+ refusal:["refusal","non-conveyance"],refuse:["refusal","non-conveyance"],handover:["handover"],bleeding:["hemorrhage","bleeding"],bleed:["hemorrhage","bleeding"],burn:["burn"],burns:["burn"],choking:["obstruction","choking"],
+ drowning:["drowning","submersion"],hypothermia:["hypothermia"],sepsis:["sepsis"],diabetic:["diabetic","hypoglycemia","hyperglycemia"],low:["low","hypo"],pain:["pain","analgesia"],nausea:["nausea","vomiting"],vomiting:["nausea","vomiting"],
+ side:["adverse"],effects:["adverse","effect"],interactions:["interaction"],overdose:["overdose"],clinicall:["clinicall"],birth:["childbirth","delivery","labour"],delivery:["delivery","childbirth"],pph:["postpartum","hemorrhage"]};
+// whole phrases she may say -> the handbook's word for it (looked for before single words)
+var HB_PHR=[["heart attack",["myocardial","infarction","stemi","coronary"]],["chest pain",["coronary","acs","chest"]],["shortness of breath",["dyspnea","shortness","respiratory"]],["short of breath",["dyspnea","shortness","respiratory"]],
+ ["trouble breathing",["dyspnea","shortness","respiratory"]],["low blood sugar",["hypoglycemia"]],["high blood sugar",["hyperglycemia"]],["blood sugar",["glucose","hypoglycemia"]],["allergic reaction",["anaphylaxis","allergic"]],
+ ["cardiac arrest",["arrest","resuscitation"]],["passed out",["syncope"]],["pass out",["syncope"]],["blood thinner",["anticoagulant"]],["blood thinners",["anticoagulant"]],["side effects",["adverse"]],["side effect",["adverse"]],
+ ["how much",["dose","dosage","dosing"]],["how many",["dose","dosage","dosing"]],["how often",["every","repeat"]],["do not give",["contraindication"]],["not give",["contraindication"]],["12 lead",["12-lead","ecg"]]];
+function hbStem(t){t=t.replace(/[’']s$/,""); if(t.length>4){if(/ies$/.test(t))return t.slice(0,-3)+"y"; if(/sses$/.test(t))return t.slice(0,-2); if(/[^s]s$/.test(t))return t.slice(0,-1)} return t}
+function hbToks(x){return (x.toLowerCase().match(/[a-z0-9][a-z0-9-]*/g)||[]).map(hbStem)}
+function hbIndex(data){
+  var chunks=[], inv={}, total=0, dt={};      // dt: words that are in a drug monograph's title
+  data.docs.forEach(function(d,di){
+    var tt=hbToks(d.t+" "+d.c);
+    d.s.forEach(function(sec,si){
+      var toks=hbToks(sec[0]+" "+sec[1].join(" ")), tf={}, id=chunks.length;
+      toks.concat(tt).forEach(function(t){tf[t]=(tf[t]||0)+1});
+      chunks.push({d:di,s:si,n:toks.length+tt.length}); total+=toks.length+tt.length;
+      for(var t in tf)(inv[t]||(inv[t]=[])).push(id,tf[t]);
+    });
+    d.tt=tt.reduce(function(o,t){o[t]=1;return o},{});
+    if(d.k==="drug")tt.forEach(function(t){dt[t]=1});
+  });
+  data.dt=dt;
+  data.chunks=chunks; data.inv=inv; data.avg=total/chunks.length; data.vocab=Object.keys(inv);
+  data.zk=Object.keys(data.zh||{}).sort(function(a,b){return b.length-a.length});
+  data.zmax=data.zk.length?data.zk[0].length:0;
+  return data;
+}
+function hbEdit(a,b,max){   // edit distance, stops early above max
+  if(Math.abs(a.length-b.length)>max)return max+1;
+  var p=[],i,j; for(j=0;j<=b.length;j++)p[j]=j;
+  for(i=1;i<=a.length;i++){var c=[i],m=c[0]; for(j=1;j<=b.length;j++){c[j]=Math.min(p[j]+1,c[j-1]+1,p[j-1]+(a[i-1]===b[j-1]?0:1)); if(c[j]<m)m=c[j]} if(m>max)return max+1; p=c}
+  return p[b.length];
+}
+// A question -> groups of alternative index words. One group per thing she asked about.
+function hbParse(q){
+  var groups=[], low=q.toLowerCase(), eng="", i=0, zh=HB.zh||{};
+  while(i<low.length){
+    var ch=low.charCodeAt(i);
+    if(ch>=0x3400&&ch<=0x9FFF){
+      var hit=null; for(var L=Math.min(HB.zmax,low.length-i);L>=1&&!hit;L--){var k=low.substr(i,L); if(zh[k])hit=k}
+      // A long entry that is really two things ("新生儿抽搐") is taken as its parts, so both have to match.
+      var parts=null; if(hit&&hit.length>=4)for(var cut=2;cut<=hit.length-2&&!parts;cut++){var a1=hit.slice(0,cut), a2=hit.slice(cut); if(zh[a1]&&zh[a2])parts=[a1,a2]}
+      if(parts){parts.forEach(function(k2){groups.push({w:k2,show:zh[k2],t:zh[k2].map(hbStem)})}); i+=hit.length}
+      else if(hit){groups.push({w:hit,show:zh[hit],t:zh[hit].map(hbStem)}); i+=hit.length} else i++;
+      eng+=" ";
+    } else {eng+=low[i]; i++}
+  }
+  eng=eng.replace(/[^a-z0-9 -]+/g," ");
+  HB_PHR.forEach(function(x){if((" "+eng+" ").indexOf(" "+x[0]+" ")>=0){groups.push({w:x[0],show:x[1],t:x[1].map(hbStem)}); eng=(" "+eng+" ").replace(" "+x[0]+" "," ")}});
+  (eng.match(/[a-z0-9][a-z0-9-]*/g)||[]).forEach(function(w){
+    if(HB_STOP.indexOf(w)>=0)return;
+    var alt=HB_SYN[w]?HB_SYN[w].slice():[w], st=hbStem(w);
+    if(alt.indexOf(w)<0&&HB.inv[st])alt.push(w);
+    var show=alt.slice();
+    alt=alt.map(hbStem).filter(function(t,k,a){return a.indexOf(t)===k});
+    if(!alt.some(function(t){return HB.inv[t]})&&st.length>=4){      // not a handbook word: nearest words (dictation, typos, half-typed)
+      var near=[]; HB.vocab.forEach(function(v){if(v.length<4)return; var d=v.indexOf(st)===0?0.5:hbEdit(st,v,st.length>=7?2:1); if(d<=(st.length>=7?2:1))near.push([d,-(HB.inv[v].length),v])});
+      near.sort(function(a,b){return a[0]-b[0]||a[1]-b[1]}); alt=near.slice(0,4).map(function(x){return x[2]}); show=alt.slice();
+    }
+    if(alt.length)groups.push({w:w,show:show,t:alt});
+  });
+  var seen={}, out=[];
+  groups.forEach(function(g){var k=g.t.slice().sort().join("|"); if(seen[k])return; seen[k]=1; g.soft=g.t.every(function(t){return HB_SOFT[t]}); out.push(g)});
+  if(out.every(function(g){return g.soft}))out.forEach(function(g){g.soft=false});      // nothing but general words: search them after all
+  return out;
+}
+// words that say what kind of answer she wants but name no drug or condition: they help a little, they never pick the page
+var HB_SOFT={};"management treatment treat intervention medication drug patient hospital facility destination care emergency adult give administer administration use paramedic assessment sign symptom".split(" ").forEach(function(w){HB_SOFT[w]=1});
+function hbSearch(q){
+  var groups=hbParse(q), N=HB.chunks.length, score={}, hits={};
+  if(!groups.length)return {groups:groups,res:[]};
+  groups.forEach(function(g,gi){
+    var best={};
+    g.t.forEach(function(t,ti){
+      var post=HB.inv[t]; if(!post)return;
+      var idf=Math.log(1+(N-post.length/2+0.5)/(post.length/2+0.5))*(ti?0.6:1)*(g.soft?0.3:1);     // the first word of a group is the closest one
+      for(var i=0;i<post.length;i+=2){var id=post[i], tf=post[i+1], c=HB.chunks[id], sc=idf*tf*2.2/(tf+1.2*(0.25+0.75*c.n/HB.avg));
+        var d=HB.docs[c.d]; if(d.tt[t]&&!g.soft)sc+=3*idf; if(hbToks(d.s[c.s][0]).indexOf(t)>=0)sc+=2*idf;
+        if(!(best[id]>=sc))best[id]=sc}
+    });
+    for(var id in best){score[id]=(score[id]||0)+best[id]; hits[id]=(hits[id]||0)+(g.soft?0.25:1)}
+  });
+  var ids=Object.keys(score).map(Number);
+  var kid=groups.some(function(g){return g.t.indexOf("pediatric")>=0||g.t.indexOf("infant")>=0||g.t.indexOf("neonate")>=0||g.t.indexOf("child")>=0});
+  var neo=groups.some(function(g){return g.t.indexOf("neonate")>=0||g.t.indexOf("neonatal")>=0||g.t.indexOf("newborn")>=0});
+  var PRI=["essentials","indications","contraindications","adult dosages","emergency medical responder","primary care paramedic","applicable to","procedure","additional treatment","warning","pediatric considerations","general information","introduction"];
+  ids.forEach(function(id){var c=HB.chunks[id], d=HB.docs[c.d], hd=d.s[c.s][0].toLowerCase();
+    var hard=groups.filter(function(g){return !g.soft});
+    var topic=hard.length&&hard.every(function(g){return g.t.some(function(t){return d.tt[t]})});      // every thing she named is in this page's title
+    if(topic){var pi=-1; for(var k=0;k<PRI.length;k++)if(hd.indexOf(PRI[k])===0){pi=k;break} score[id]+=50+(pi<0?0:(PRI.length-pi)*2)}
+    if(/pediatric/.test(hd))score[id]+=kid?6:-6;
+    if(!kid&&hd.indexOf("adult dosages")===0&&groups.some(function(g){return g.t.indexOf("dose")>=0}))score[id]+=6;
+    if(/interfacility|critical care|advanced care|pharmocokinetics|mechanism/.test(hd))score[id]-=3;
+    if(kid&&/^m\d/i.test(d.c))score[id]+=3;
+    if(!neo&&(d.tt.neonatal||d.tt.neonate||d.tt.newborn))score[id]-=8;      // a newborn page only when she said newborn
+  });
+  // one number per passage: its word score, plus a step for every part of the question it covers. A page whose title
+  // carries the drug or topic she named already got a large bonus above, so it wins over a page that only shares 'dose'.
+  var drugNamed=groups.some(function(g){return g.t.some(function(t){return HB.dt[t]})});
+  ids.forEach(function(id){score[id]+=4*hits[id]; if(!drugNamed&&HB.docs[HB.chunks[id].d].k==="drug")score[id]-=5});
+  ids.sort(function(a,b){return score[b]-score[a]});
+  var out=[], perDoc={};
+  for(var k=0;k<ids.length&&out.length<8;k++){var c=HB.chunks[ids[k]]; if((perDoc[c.d]||0)>=(out.length&&HB.chunks[out[0].id].d===c.d?5:3))continue; perDoc[c.d]=(perDoc[c.d]||0)+1; out.push({id:ids[k],hits:hits[ids[k]]})}
+  return {groups:groups,res:out};
+}
+function hbMark(line,terms){
+  return esc(line).replace(/[A-Za-z0-9][A-Za-z0-9-]*/g,function(w){return terms[hbStem(w.toLowerCase())]?"<mark>"+w+"</mark>":w});
+}
+function hbResults(){
+  var q=hbQuery.trim();
+  if(!HB)return "";
+  if(!q)return '<p class="hbmsg">Type or dictate a question. Chinese or English. Try:<br>'+["nitro dose","硝酸甘油 禁忌","epi anaphylaxis","stroke","小孩 发烧 抽搐","refusal of care","IO"].map(function(x){return '<button data-hbx="'+attr(x)+'">'+esc(x)+'</button>'}).join("")+'</p>';
+  var r=hbSearch(q), terms={};
+  r.groups.forEach(function(g){g.t.forEach(function(t){terms[t]=1})});
+  if(!r.res.length)return '<p class="hbmsg">Nothing in the handbook matches. Try the drug or condition name on its own.</p>';
+  var h='<p class="hbmsg">Searching for: '+r.groups.map(function(g){return esc((g.show||g.t).slice(0,3).join(" / "))}).join(" + ")+'</p>';
+  r.res.forEach(function(x){
+    var c=HB.chunks[x.id], d=HB.docs[c.d], sec=d.s[c.s], lines=sec[1], open=hbOpen[x.id];
+    var pick=[]; lines.forEach(function(l,i){if(hbToks(l).some(function(t){return terms[t]}))pick.push(i)});
+    // The first answer, and any dose / indication / contraindication list, is shown whole: a dose list with lines left out
+    // reads as if the missing dose did not exist. Only long sections further down are cut to the lines that match.
+    var whole=open||lines.length<=10||((x===r.res[0]||/dosage|dosing|indication/i.test(sec[0]))&&lines.length<=40);
+    var show=whole?lines.map(function(_,i){return i}):pick.length?pick.slice(0,6):[0,1,2].filter(function(i){return i<lines.length});
+    h+='<div class="hbr"><h3>'+(d.c?'<i>'+esc(d.c)+'</i>':'')+hbMark(d.t,terms)+'</h3>'+(sec[0]?'<h4>'+hbMark(sec[0],terms)+'</h4>':'');
+    show.forEach(function(i){h+='<p>'+hbMark(lines[i],terms)+'</p>'});
+    if(show.length<lines.length)h+='<button class="more" data-hbo="'+x.id+'">Show the whole section ('+lines.length+' lines)</button>';
+    h+='</div>';
+  });
+  return h;
+}
+function hbB64(x){var b=atob(x),u=new Uint8Array(b.length); for(var i=0;i<b.length;i++)u[i]=b.charCodeAt(i); return u}
+function hbDecrypt(raw){
+  return crypto.subtle.importKey("raw",raw,{name:"AES-GCM"},false,["decrypt"]).then(function(k){
+    return crypto.subtle.decrypt({name:"AES-GCM",iv:hbBuf.slice(0,12)},k,hbBuf.slice(12))
+  }).then(function(gz){return new Response(new Blob([gz]).stream().pipeThrough(new DecompressionStream("gzip"))).text()
+  }).then(function(txt){HB=hbIndex(JSON.parse(txt)); hbState="ready"});
+}
+function hbLoad(){
+  if(HB||hbState)return;          // once per visit: "locked", "wrong" and "nodata" wait for her, they do not reload
+  hbState="loading";
+  (hbBuf?Promise.resolve():fetch("./hb.bin").then(function(r){if(!r.ok)throw new Error("no data"); return r.arrayBuffer()}).then(function(b){hbBuf=new Uint8Array(b)}))
+  .then(function(){
+    var k=null; try{k=localStorage.getItem("cq-hbk")}catch(e){}
+    if(!k){hbState="locked"; return}
+    return hbDecrypt(hbB64(k)).catch(function(){try{localStorage.removeItem("cq-hbk")}catch(e){} hbState="locked"});
+  }).catch(function(){hbState="nodata"}).then(function(){if(hash()==="hb")hbPage(true)});
+}
+function hbUnlock(pw){
+  hbState="loading"; hbPage(true);
+  crypto.subtle.importKey("raw",new TextEncoder().encode(pw),"PBKDF2",false,["deriveBits"]).then(function(k){
+    return crypto.subtle.deriveBits({name:"PBKDF2",salt:hbB64(HB_SALT),iterations:HB_IT,hash:"SHA-256"},k,256)
+  }).then(function(bits){var raw=new Uint8Array(bits);
+    return hbDecrypt(raw).then(function(){try{localStorage.setItem("cq-hbk",btoa(String.fromCharCode.apply(null,raw)))}catch(e){}});
+  }).catch(function(){hbState="wrong"}).then(function(){if(hash()==="hb")hbPage(true)});
+}
+function hbPage(keep){
+  curIds=[];
+  hbLoad();
+  var h='<div class="bar"><button class="back" data-go="" aria-label="All calls">‹</button><h2>Handbook</h2><button class="newpt" id="hbclear">Clear</button></div>';
+  if(hbState==="ready"){
+    h+='<input class="hbq" id="hbq" type="search" enterkeyhint="search" autocomplete="off" autocapitalize="off" placeholder="Ask: nitro dose · 硝酸甘油 禁忌" value="'+attr(hbQuery)+'">';
+    h+='<div id="hbres">'+hbResults()+'</div>';
+    h+='<p class="src">Search of the BCEHS Handbook text saved on this phone (clinical practice guidelines, procedures, drug monographs, as published autumn 2026). It shows the handbook\'s own words; it does not write answers. The live handbook is the authority: check it when it matters.</p>';
+  } else if(hbState==="locked"||hbState==="wrong"){
+    h+='<p class="hbmsg">'+(hbState==="wrong"?'<b>That password did not open it.</b> ':'')+'The handbook text is locked. Type the password once; this phone remembers it. It is the same password as your PCR Practice page.</p>';
+    h+='<div class="hbform"><input id="hbpw" type="password" autocomplete="current-password" placeholder="Password"><button id="hbgo">Open</button></div>';
+  } else if(hbState==="nodata"){
+    h+='<p class="hbmsg">The handbook text is only in the installed app (bcmedicprep.com/calls). Open the app once with signal so it can save the file.</p>';
+  } else h+='<p class="hbmsg">Opening the handbook…</p>';
+  app.innerHTML=h;
+  var q=document.getElementById("hbq"); if(q&&!keep){q.focus()} else if(q&&keep){q.focus(); try{q.setSelectionRange(q.value.length,q.value.length)}catch(e){}}
+}
+var hbTimer=0;
+app.addEventListener("input",function(e){var t=e.target; if(t.id!=="hbq")return; hbQuery=t.value; hbOpen={}; clearTimeout(hbTimer); hbTimer=setTimeout(function(){var r=document.getElementById("hbres"); if(r)r.innerHTML=hbResults()},90)});
+app.addEventListener("keydown",function(e){if(e.target.id==="hbpw"&&e.key==="Enter"){e.preventDefault(); if(e.target.value)hbUnlock(e.target.value)} else if(e.target.id==="hbq"&&e.key==="Enter"){e.target.blur()}});
+
 function route(){
   var id=hash(), c=find(id);
   hideSheet();
-  if(HO[id]&&!adding)handover(id); else if(id==="fi"&&!adding)fiPage(); else if(id==="news2"&&!adding)news2Page(); else if(id==="rass"&&!adding)rassPage(); else if(id==="sirs"&&!adding)sirsPage(); else if(id==="simap"&&!adding)simapPage(); else if(id==="pat"&&!adding)patPage(); else if(c&&!adding)card(c); else home();
+  if(HO[id]&&!adding)handover(id); else if(id==="fi"&&!adding)fiPage(); else if(id==="news2"&&!adding)news2Page(); else if(id==="rass"&&!adding)rassPage(); else if(id==="sirs"&&!adding)sirsPage(); else if(id==="simap"&&!adding)simapPage(); else if(id==="pat"&&!adding)patPage(); else if(id==="hb"&&!adding)hbPage(); else if(c&&!adding)card(c); else home();
   dock();
   window.scrollTo(0,0);
 }
@@ -1243,7 +1460,7 @@ document.addEventListener("click",function(e){
   else if(t.id==="missbtn")noteSheet();
   else if(t.id==="savenote"){var x=(document.getElementById("notetext").value||"").trim();
     if(x){notes.unshift({t:Date.now(),c:curIds.length?curIds.map(function(i){return SN[i]}).join(" + "):cur==="fi"?"Functional inquiry":"Home",x:x}); saveNotes()}
-    hideSheet(); if(!find(cur)&&!HO[cur]&&cur!=="fi"&&cur!=="news2"&&cur!=="rass"&&cur!=="sirs"&&cur!=="simap"&&cur!=="pat")route();
+    hideSheet(); if(!find(cur)&&!HO[cur]&&cur!=="fi"&&cur!=="news2"&&cur!=="rass"&&cur!=="sirs"&&cur!=="simap"&&cur!=="pat"&&cur!=="hb")route();
     if(x){openSheet(hd("Saved ✓")+'<p class="hint">Your notes are at the bottom of the home screen.</p>'); setTimeout(function(){if(!sheetCue&&sheetEl.textContent.indexOf("Saved")>=0)hideSheet()},1500)}}
   else if(t.id==="copynotes")copyNotes(t);
   else if(t.id==="delnotes"){ if(t.getAttribute("data-sure")){notes=[]; saveNotes(); route()} else {t.setAttribute("data-sure","1"); t.textContent="Tap again to delete all"} }
@@ -1263,6 +1480,10 @@ document.addEventListener("click",function(e){
   else if(t.hasAttribute("data-pat")){var pk=t.getAttribute("data-pat").split(":"), ps=patState(); if(ps[pk[0]]===pk[1])delete ps[pk[0]]; else ps[pk[0]]=pk[1]; save();
     [].forEach.call(t.parentNode.children,function(b){b.setAttribute("aria-pressed",b.getAttribute("data-pat")===pk[0]+":"+ps[pk[0]]?"true":"false")}); document.getElementById("n2sum").innerHTML=patSum(); document.getElementById("pattab").innerHTML=patTable()}
   else if(t.id==="patclear"){delete tools.pat; save(); patPage()}
+  else if(t.id==="hbgo"){var pw=document.getElementById("hbpw").value; if(pw)hbUnlock(pw)}
+  else if(t.id==="hbclear"){hbQuery=""; hbOpen={}; hbPage()}
+  else if(t.hasAttribute("data-hbx")){hbQuery=t.getAttribute("data-hbx"); hbOpen={}; hbPage(true)}
+  else if(t.hasAttribute("data-hbo")){hbOpen[t.getAttribute("data-hbo")]=1; var y0=window.scrollY; document.getElementById("hbres").innerHTML=hbResults(); window.scrollTo(0,y0)}
   else if(t.hasAttribute("data-go")){var id=t.getAttribute("data-go");
     if(adding&&id){var p=adding; if(id!==p&&extra.indexOf(id)<0)extra.push(id); adding=""; query=""; go(p)}
     else{ if(HO[id]&&!HO[cur])from=cur; if(id&&!t.hasAttribute("data-keep"))extra=[]; adding=""; query=""; go(id) }}
@@ -1278,7 +1499,7 @@ route();
 </script>
 <script>
 (function(){
-  var el=document.getElementById('offl'), V='13 Dec 2026 10:30';
+  var el=document.getElementById('offl'), V='13 Dec 2026 10:47';
   function say(t){el.textContent=t+' · Version '+V}
   if(!('serviceWorker' in navigator)||!window.isSecureContext){say('Offline use is not available in this browser');return}
   var had=!!navigator.serviceWorker.controller;
