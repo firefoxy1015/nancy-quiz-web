@@ -59,7 +59,7 @@ h1{font-size:28px;line-height:1}
 .search input:focus{border-color:var(--accent);outline:none}
 .grp{font-family:var(--display);font-size:15px;font-weight:700;text-transform:uppercase;letter-spacing:.08em;color:var(--muted);margin:12px 0 5px}
 .grid3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}
-@media (min-width:620px){.grid3{grid-template-columns:repeat(auto-fill,minmax(150px,1fr))}}
+html.w620 .grid3{grid-template-columns:repeat(auto-fill,minmax(150px,1fr))}
 .tile{min-height:50px;padding:6px 8px;text-align:left;font-weight:700;font-size:16px;line-height:1.15;background:var(--surface);border:1px solid var(--line);border-radius:10px;overflow-wrap:anywhere}
 .tile:active,.cue:active{background:var(--accent-soft)}
 .none{color:var(--muted);padding:20px 0}
@@ -89,11 +89,12 @@ h1{font-size:28px;line-height:1}
 .blk h3 small{font-family:var(--body);font-size:12.5px;font-weight:400;letter-spacing:0;text-transform:none;white-space:nowrap}
 .blk.first h3{color:var(--flag);margin-top:8px}
 .cues{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}
-@media (min-width:620px){.cues{grid-template-columns:repeat(3,minmax(0,1fr))}}
+html.w620 .cues{grid-template-columns:repeat(3,minmax(0,1fr))}
 .cue{position:relative;min-height:44px;padding:6px 9px;text-align:left;font-weight:700;font-size:15.5px;line-height:1.15;background:var(--surface);border:1.5px solid var(--line);border-radius:10px;overflow-wrap:anywhere;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
 .blk.first .cue{min-height:56px;padding:8px 10px;font-size:18px;background:var(--flag-bg);border-color:var(--flag-line)}
 .blk.small .cues{grid-template-columns:repeat(3,minmax(0,1fr))}
 .blk.c4 .cues{grid-template-columns:repeat(4,minmax(0,1fr))}
+html.wnarrow .blk.c4 .cues{grid-template-columns:repeat(3,minmax(0,1fr))}   /* large text: four across would break words */
 .blk.small .cue{min-height:42px;font-size:14px;padding:5px 7px}
 .blk.rx h3{color:var(--accent)}
 .blk.rx .cue{background:var(--accent-soft);border-color:var(--accent)}
@@ -111,7 +112,7 @@ h1{font-size:28px;line-height:1}
 /* Question view (the default): one question per row, in the words she says out loud. Under it, lighter, the
    follow-up questions for when the answer is yes; on a YES row they turn dark and the guideline note shows. */
 .blk.ql .cues{grid-template-columns:minmax(0,1fr)}
-@media (min-width:760px){.blk.ql .cues{grid-template-columns:repeat(2,minmax(0,1fr))}}
+html.w760 .blk.ql .cues{grid-template-columns:repeat(2,minmax(0,1fr))}
 .blk .cue.q{min-height:48px;padding:9px 12px;font-size:17px;font-weight:600;line-height:1.28;text-wrap:pretty}
 .blk.first .cue.q{padding:11px 12px;font-size:19px;font-weight:700;line-height:1.22}
 .blk.small .cue.q{min-height:44px;padding:8px 12px;font-size:16px;font-weight:500}
@@ -764,8 +765,12 @@ if(saved.t&&Date.now()-saved.t<3*3600*1000&&saved.done){done=saved.done; yes=sav
 var tools=saved.tools||{};
 var ZOOMS=[1,1.15,1.3], zoomLv=1;   // text size: 0 = the first size, 1 = default since 2026-12-13, 2 = large
 try{var zs=localStorage.getItem("cq-zoom"); if(zs==="0"||zs==="1"||zs==="2")zoomLv=+zs}catch(e){}
-function applyZoom(){document.documentElement.style.zoom=ZOOMS[zoomLv]}
-applyZoom();   // NEWS2 picks and the RASS level for this patient: {n2:{rr:2,...,sc:1}, rass:"+2"}
+// A wide screen (large phone, foldable, tablet) gets the phone layout drawn bigger instead of small text in a wide page.
+function fitZoom(){var w=window.innerWidth||400; return Math.max(1,Math.min(1.6,w/400))}
+function applyZoom(){var d=document.documentElement, z=Math.round(fitZoom()*ZOOMS[zoomLv]*100)/100, w=(window.innerWidth||400)/z;
+  d.style.zoom=z; d.classList.toggle("wnarrow",w<375); d.classList.toggle("w620",w>=620); d.classList.toggle("w760",w>=760)}
+applyZoom();
+window.addEventListener("resize",applyZoom);   // NEWS2 picks and the RASS level for this patient: {n2:{rr:2,...,sc:1}, rass:"+2"}
 function save(){try{localStorage.setItem("cq-state",JSON.stringify({t:Date.now(),done:done,yes:yes,stamps:stamps,primary:primary,extra:extra,tools:tools}))}catch(e){}}
 try{recent=JSON.parse(localStorage.getItem("cq-recent")||"[]").filter(function(i){return !!SN[i]})}catch(e){recent=[]}
 try{notes=JSON.parse(localStorage.getItem("cq-notes")||"[]")||[]}catch(e){notes=[]}
@@ -1224,7 +1229,7 @@ route();
 </script>
 <script>
 (function(){
-  var el=document.getElementById('offl'), V='13 Dec 2026 10:09';
+  var el=document.getElementById('offl'), V='13 Dec 2026 10:12';
   function say(t){el.textContent=t+' · Version '+V}
   if(!('serviceWorker' in navigator)||!window.isSecureContext){say('Offline use is not available in this browser');return}
   var had=!!navigator.serviceWorker.controller;
