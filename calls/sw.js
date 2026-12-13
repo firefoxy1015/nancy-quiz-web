@@ -2,8 +2,17 @@
 // so the app opens instantly with or without signal. A new build has a new cache name and replaces the old one.
 const CACHE = 'calls-8bc266d1e5';
 const SHELL = ["./", "./index.html", "./manifest.webmanifest", "./icon-192.png", "./icon-180.png", "./icon-512.png", "./fonts/atkinson-hyperlegible-400.woff2", "./fonts/atkinson-hyperlegible-700.woff2", "./fonts/barlow-condensed-600.woff2", "./fonts/barlow-condensed-700.woff2"];
+const STAMP = "13 Dec 2026 09:57";
+// 2026-12-13: the site's cache can keep handing out the last build for some minutes after a new one is published.
+// So each file is asked for under an address no cache has seen yet (?v=this build), and the page has to be this
+// build's page (it carries the stamp). If it is not, the install fails and is tried again at the next check,
+// instead of keeping the old app under the new name.
 self.addEventListener('install', e => {
-  e.waitUntil(caches.open(CACHE).then(c => c.addAll(SHELL.map(u => new Request(u, { cache: 'reload' })))).then(() => self.skipWaiting()));
+  e.waitUntil(caches.open(CACHE).then(c => Promise.all(SHELL.map(u => fetch(u + '?v=' + CACHE, { cache: 'reload' }).then(async r => {
+    if (!r.ok) throw new Error('fetch ' + u);
+    if (u === './' || u === './index.html') { const t = await r.clone().text(); if (t.indexOf(STAMP) < 0) throw new Error('old page ' + u); }
+    return c.put(u, r);
+  })))).then(() => self.skipWaiting()));
 });
 self.addEventListener('activate', e => {
   e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k.startsWith('calls-') && k !== CACHE).map(k => caches.delete(k)))).then(() => self.clients.claim()));
