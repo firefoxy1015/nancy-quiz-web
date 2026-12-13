@@ -816,7 +816,8 @@ var FI=[
 ["Immune · general",[["Fever / chills","fever"],["Tired / weak all over","tired|weak: all|very weak|weak / light|still dizzy or weak"],["Weight loss / night sweats","weight loss|night sweats"],["Recent infection / antibiotics","infection|antibiotic"],["Chemo / steroids / transplant","chemo|steroid|immune|transplant"]]]
 ];
 var FIOFF={"cardiac-arrest":1,"sick-child":1};   // no one to ask / questions go to the parent
-var FIWORDS="functional inquiry fi review of systems ros head to toe anything else news2 news score early warning rass agitation sedation calculator tools sirs sepsis septic infection shock index si map mean arterial pressure pat pediatric assessment triangle child baby infant kid apgar newborn neonate neonatal birth delivery resuscitation nrp first 60 seconds minute ppv";
+var FIWORDS="functional inquiry fi review of systems ros head to toe anything else news2 news score early warning rass agitation sedation calculator tools sirs sepsis septic infection shock index si map mean arterial pressure";
+var KIDWORDS="calculator tools pat pediatric paediatric peds assessment triangle child children baby infant kid apgar newborn neonate neonatal birth delivery resuscitation resus nrp first 60 seconds minute ppv";
 // One-tap time stamps offered on each card. Labels in TSET are onset-type times (ATMIST "Time"); the rest count as treatment.
 var TX={_:["Onset","Med given"],
 "chest-pain":["Aspirin","Nitro"],"breathing":["Puffer"],"allergic":["Exposure","Epi"],"choking":["Cleared"],
@@ -870,7 +871,9 @@ function gname(code){var n=typeof CPGN!=="undefined"&&CPGN[code]; return code.in
 function pops(d){return !!d.chg&&!/^if /i.test(d.chg)}   // a note that starts "If ..." has its own condition, so it does not pop up on a plain YES
 function gshort(code){return code.indexOf("DM:")===0?"drug monograph":code}
 
-function fiTile(){return '<div class="grp">Any call</div><div class="grid3"><button class="tile wide" data-go="fi" data-keep>Functional inquiry<small>Anything else? Head-to-toe points by body system</small></button></div><div class="tools2"><button class="tile tool" data-go="news2" data-keep>NEWS2 calculator<small>'+esc(n2Label())+'</small></button><button class="tile tool" data-go="sirs" data-keep>SIRS · sepsis<small>'+esc(sirsLabel())+'</small></button><button class="tile tool" data-go="simap" data-keep>Shock index · MAP<small>'+esc(vLabel())+'</small></button><button class="tile tool" data-go="rass" data-keep>RASS<small>'+esc(rassLabel())+'</small></button><button class="tile tool" data-go="pat" data-keep style="grid-column:1/-1">Child: PAT<small>'+esc(patLabel())+'</small></button><button class="tile tool" data-go="apgar" data-keep>Newborn: APGAR<small>'+esc(apgLabel())+'</small></button><button class="tile tool" data-go="nrp" data-keep>Newborn: resus<small>'+esc(nrpLabel())+'</small></button></div>'}
+function fiTile(){return '<div class="grp">Any call</div><div class="grid3"><button class="tile wide" data-go="fi" data-keep>Functional inquiry<small>Anything else? Head-to-toe points by body system</small></button></div><div class="tools2"><button class="tile tool" data-go="news2" data-keep>NEWS2 calculator<small>'+esc(n2Label())+'</small></button><button class="tile tool" data-go="sirs" data-keep>SIRS · sepsis<small>'+esc(sirsLabel())+'</small></button><button class="tile tool" data-go="simap" data-keep>Shock index · MAP<small>'+esc(vLabel())+'</small></button><button class="tile tool" data-go="rass" data-keep>RASS<small>'+esc(rassLabel())+'</small></button></div>'}
+// child and newborn tools sit at the very bottom of the home list (she does not want them up with the everyday tools)
+function kidTile(){return '<div class="grp">Child &amp; newborn</div><div class="tools2" style="margin-top:0"><button class="tile tool" data-go="pat" data-keep style="grid-column:1/-1">Child: PAT<small>'+esc(patLabel())+'</small></button><button class="tile tool" data-go="apgar" data-keep>Newborn: APGAR<small>'+esc(apgLabel())+'</small></button><button class="tile tool" data-go="nrp" data-keep>Newborn: resus<small>'+esc(nrpLabel())+'</small></button></div>'}
 function tile(id){return '<button class="tile" data-go="'+id+'">'+esc(SN[id])+'</button>'}
 function list(q){
   var h="";
@@ -878,11 +881,13 @@ function list(q){
     var m=C.filter(function(c){return (SN[c.id]+" "+c.n+" "+c.k).toLowerCase().indexOf(q)>=0});
     var ho=!adding&&HOWORDS.indexOf(q)>=0?hoTiles():"";
     if(!adding&&FIWORDS.indexOf(q)>=0)ho+=fiTile();
+    if(!adding&&KIDWORDS.indexOf(q)>=0)ho+=kidTile();
     return m.length||ho?ho+(m.length?'<div class="grid3">'+m.map(function(c){return tile(c.id)}).join("")+'</div>':''):'<p class="none">Nothing matches. Try another word, or open Sick / weak.</p>';
   }
   if(!adding)h+=hoTiles()+fiTile();
   if(recent.length&&!adding)h+='<div class="grp">Recent</div><div class="grid3">'+recent.map(tile).join("")+'</div>';
   GROUPS.forEach(function(g){h+='<div class="grp">'+esc(g.n)+'</div><div class="grid3">'+g.parts.map(tile).join("")+'</div>'});
+  if(!adding)h+=kidTile();
   return h;
 }
 function notesHtml(){
@@ -1656,7 +1661,7 @@ route();
 </script>
 <script>
 (function(){
-  var el=document.getElementById('offl'), V='13 Dec 2026 11:04';
+  var el=document.getElementById('offl'), V='13 Dec 2026 13:15';
   function say(t){el.textContent=t+' · Version '+V}
   if(!('serviceWorker' in navigator)||!window.isSecureContext){say('Offline use is not available in this browser');return}
   var had=!!navigator.serviceWorker.controller;
