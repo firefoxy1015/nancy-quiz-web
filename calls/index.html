@@ -314,6 +314,36 @@ body.docked{padding-bottom:calc(84px + env(safe-area-inset-bottom,0px))}
 .hbform{display:flex;gap:8px;margin-top:10px}
 .hbform input{flex:1;min-width:0;min-height:50px;padding:6px 10px;border:2px solid var(--line);border-radius:10px;background:var(--surface);color:var(--fg);font:400 17px var(--body)}
 .hbform button{flex:none;min-height:50px;padding:0 14px;border:0;border-radius:10px;background:var(--accent);color:var(--bg);font-weight:700;font-size:16px}
+
+/* Newborn: APGAR + first 60 seconds */
+.apgrow{margin-top:11px}
+.apgrow h3{display:flex;align-items:baseline;gap:8px;margin:0 0 4px;font-family:var(--display);font-size:19px;font-weight:700;text-transform:uppercase;letter-spacing:.05em}
+.apgrow h3 i{font-style:normal;font-family:var(--body);font-size:13px;font-weight:400;letter-spacing:0;text-transform:none;color:var(--muted)}
+.apgopts{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}
+.apgo{min-height:64px;padding:6px 5px;border:1px solid var(--line);border-radius:10px;background:var(--surface);font-size:14px;line-height:1.15;font-weight:700;text-align:center;overflow-wrap:anywhere}
+.apgo b{display:block;font-family:var(--display);font-size:22px;line-height:1;margin-bottom:3px;color:var(--muted)}
+.apgo[aria-pressed="true"]{background:var(--accent);color:var(--bg);border-color:var(--accent)}
+.apgo[aria-pressed="true"] b{color:var(--bg)}
+.nrpclock{display:flex;align-items:center;gap:12px;padding:10px 12px;border-radius:12px;border:2px solid var(--line);background:var(--surface)}
+.nrpclock b{flex:none;min-width:104px;font-family:var(--display);font-size:46px;line-height:1;text-align:center;font-variant-numeric:tabular-nums}
+.nrpclock span{font-size:16px;line-height:1.25;font-weight:700}
+.nrpclock small{display:block;font-weight:400;font-size:13px;line-height:1.25;margin-top:2px;opacity:.9}
+.nrpclock[data-r="go"]{background:#FFE89A;border-color:#A86C00;color:#231700}
+.nrpclock[data-r="late"]{background:#F6B0A8;border-color:#8C1D18;color:#2E0906}
+#nrpstart{display:block;width:100%;min-height:64px;border-radius:12px;border:2px solid var(--accent);background:var(--accent);color:var(--bg);font-size:19px;font-weight:700}
+.nrpstep{scroll-margin-top:250px;margin-top:8px;padding:9px 11px;border-radius:10px;border:1px solid var(--line);border-left:5px solid var(--line);background:var(--surface)}
+.nrpstep h3{margin:0 0 3px;font-size:16px;line-height:1.2}
+.nrpstep h3 i{font-style:normal;font-family:var(--display);font-size:17px;letter-spacing:.05em;text-transform:uppercase;color:var(--accent);margin-right:6px}
+.nrpstep ul{margin:0;padding-left:18px;font-size:15px;line-height:1.3}
+.nrpstep li{margin-top:2px}
+.nrpstep.on{border-color:var(--yes-line);border-left-color:var(--yes-line);background:var(--yes-bg);color:var(--yes-fg)}
+.nrpstep.on h3 i{color:inherit}
+.spo{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;margin-top:6px}
+.spo div{padding:7px 4px;border-radius:9px;border:1px solid var(--line);background:var(--surface);text-align:center;font-weight:700;font-size:16px;line-height:1.15}
+.spo div small{display:block;font-weight:400;font-size:13px;color:var(--muted)}
+.spo div.on{background:var(--yes-bg);border-color:var(--yes-line);color:var(--yes-fg)}
+.spo div.on small{color:inherit}
+.golink{display:block;width:100%;min-height:48px;margin-top:10px;border-radius:10px;border:1px solid var(--line);background:var(--surface);font-weight:700;font-size:16px}
 </style>
 </head>
 <body>
@@ -773,7 +803,7 @@ var FI=[
 ["Immune · general",[["Fever / chills","fever"],["Tired / weak all over","tired|weak: all|very weak|weak / light|still dizzy or weak"],["Weight loss / night sweats","weight loss|night sweats"],["Recent infection / antibiotics","infection|antibiotic"],["Chemo / steroids / transplant","chemo|steroid|immune|transplant"]]]
 ];
 var FIOFF={"cardiac-arrest":1,"sick-child":1};   // no one to ask / questions go to the parent
-var FIWORDS="functional inquiry fi review of systems ros head to toe anything else news2 news score early warning rass agitation sedation calculator tools sirs sepsis septic infection shock index si map mean arterial pressure pat pediatric assessment triangle child baby infant kid";
+var FIWORDS="functional inquiry fi review of systems ros head to toe anything else news2 news score early warning rass agitation sedation calculator tools sirs sepsis septic infection shock index si map mean arterial pressure pat pediatric assessment triangle child baby infant kid apgar newborn neonate neonatal birth delivery resuscitation nrp first 60 seconds minute ppv";
 // One-tap time stamps offered on each card. Labels in TSET are onset-type times (ATMIST "Time"); the rest count as treatment.
 var TX={_:["Onset","Med given"],
 "chest-pain":["Aspirin","Nitro"],"breathing":["Puffer"],"allergic":["Exposure","Epi"],"choking":["Cleared"],
@@ -827,7 +857,7 @@ function gname(code){var n=typeof CPGN!=="undefined"&&CPGN[code]; return code.in
 function pops(d){return !!d.chg&&!/^if /i.test(d.chg)}   // a note that starts "If ..." has its own condition, so it does not pop up on a plain YES
 function gshort(code){return code.indexOf("DM:")===0?"drug monograph":code}
 
-function fiTile(){return '<div class="grp">Any call</div><div class="grid3"><button class="tile wide" data-go="fi" data-keep>Functional inquiry<small>Anything else? Head-to-toe points by body system</small></button></div><div class="tools2"><button class="tile tool" data-go="news2" data-keep>NEWS2 calculator<small>'+esc(n2Label())+'</small></button><button class="tile tool" data-go="sirs" data-keep>SIRS · sepsis<small>'+esc(sirsLabel())+'</small></button><button class="tile tool" data-go="simap" data-keep>Shock index · MAP<small>'+esc(vLabel())+'</small></button><button class="tile tool" data-go="rass" data-keep>RASS<small>'+esc(rassLabel())+'</small></button><button class="tile tool" data-go="pat" data-keep style="grid-column:1/-1">Child: PAT<small>'+esc(patLabel())+'</small></button></div>'}
+function fiTile(){return '<div class="grp">Any call</div><div class="grid3"><button class="tile wide" data-go="fi" data-keep>Functional inquiry<small>Anything else? Head-to-toe points by body system</small></button></div><div class="tools2"><button class="tile tool" data-go="news2" data-keep>NEWS2 calculator<small>'+esc(n2Label())+'</small></button><button class="tile tool" data-go="sirs" data-keep>SIRS · sepsis<small>'+esc(sirsLabel())+'</small></button><button class="tile tool" data-go="simap" data-keep>Shock index · MAP<small>'+esc(vLabel())+'</small></button><button class="tile tool" data-go="rass" data-keep>RASS<small>'+esc(rassLabel())+'</small></button><button class="tile tool" data-go="pat" data-keep style="grid-column:1/-1">Child: PAT<small>'+esc(patLabel())+'</small></button><button class="tile tool" data-go="apgar" data-keep>Newborn: APGAR<small>'+esc(apgLabel())+'</small></button><button class="tile tool" data-go="nrp" data-keep>Newborn: first 60 s<small>'+esc(nrpLabel())+'</small></button></div>'}
 function tile(id){return '<button class="tile" data-go="'+id+'">'+esc(SN[id])+'</button>'}
 function list(q){
   var h="";
@@ -1409,10 +1439,96 @@ var hbTimer=0;
 app.addEventListener("input",function(e){var t=e.target; if(t.id!=="hbq")return; hbQuery=t.value; hbOpen={}; clearTimeout(hbTimer); hbTimer=setTimeout(function(){var r=document.getElementById("hbres"); if(r)r.innerHTML=hbResults()},90)});
 app.addEventListener("keydown",function(e){if(e.target.id==="hbpw"&&e.key==="Enter"){e.preventDefault(); if(e.target.value)hbUnlock(e.target.value)} else if(e.target.id==="hbq"&&e.key==="Enter"){e.target.blur()}});
 
+// ---------- Tool: APGAR (rows and bands: AET module "APGAR Assessment for PCPs"; timing: BCEHS L02) ----------
+var APG=[["a","Appearance","colour",["Blue or pale all over","Pink body, blue hands and feet","Completely pink"]],
+ ["p","Pulse","heart rate",["Absent","Below 100","100 or more"]],
+ ["g","Grimace","response to stimulation",["No response","Grimace, feeble response","Vigorous cry, cough or sneeze"]],
+ ["c","Activity","muscle tone",["Limp, flaccid","Some flexion, slow movement","Active motion, good flexion"]],
+ ["r","Respiration","breathing effort",["Absent","Slow, irregular, weak cry","Strong cry, regular, good effort"]]];
+function apgState(){if(!tools.apgar)tools.apgar={t:1,s1:{},s5:{}}; return tools.apgar}
+function apgTotal(o){var n=0,sum=0; APG.forEach(function(r){if(o[r[0]]!=null){n++; sum+=o[r[0]]}}); return n===5?sum:null}
+function apgLabel(){var st=tools.apgar; if(!st)return "Score at 1 and 5 minutes"; var a=apgTotal(st.s1), b=apgTotal(st.s5);
+  return a==null&&b==null?"Score at 1 and 5 minutes":"1 min: "+(a==null?"–":a)+" · 5 min: "+(b==null?"–":b)}
+function apgSum(){
+  var st=apgState(), o=st["s"+st.t], tot=apgTotal(o), n=APG.filter(function(r){return o[r[0]]!=null}).length, lab=st.t+"-minute score";
+  if(tot==null)return '<div class="n2sum"><b>–</b><span>'+lab+'<small>'+(n?n+' of 5 rows picked':'Tap 0, 1 or 2 in each row. Do not wait for the score to start resuscitation')+'</small></span></div>';
+  if(tot>=7)return '<div class="n2sum" data-r="low"><b>'+tot+'</b><span>'+lab+': 7–10<small>Routine care: warm, skin to skin, keep watching'+(st.t===1?'. Score again at 5 minutes':'')+'</small></span></div>';
+  if(tot>=4)return '<div class="n2sum" data-r="med"><b>'+tot+'</b><span>'+lab+': 4–6<small>Needs help: stimulate, airway, support breathing; watch closely'+(st.t===5?'. Below 7 at 5 min: score every 5 min, up to 20 min':'')+'</small></span></div>';
+  return '<div class="n2sum" data-r="high"><b>'+tot+'</b><span>'+lab+': 0–3<small>Resuscitate now: airway, ventilation, compressions if indicated'+(st.t===5?'. Score every 5 min, up to 20 min':'')+'</small></span></div>';
+}
+function apgSegs(){var st=apgState(), a=apgTotal(st.s1), b=apgTotal(st.s5);
+  return '<button class="seg2" data-apt="1" aria-pressed="'+(st.t===1)+'">1 minute'+(a==null?'':' · '+a)+'</button><button class="seg2" data-apt="5" aria-pressed="'+(st.t===5)+'">5 minutes'+(b==null?'':' · '+b)+'</button>'}
+function apgarPage(){
+  curIds=[];
+  var st=apgState(), o=st["s"+st.t];
+  var h='<div class="bar"><button class="back" data-go="" aria-label="All calls">‹</button><h2>Newborn: APGAR</h2><button class="newpt" id="apgclear">Clear</button></div>';
+  h+='<div id="n2sum">'+apgSum()+'</div>';
+  h+='<div class="segs" id="apgsegs">'+apgSegs()+'</div>';
+  APG.forEach(function(r){
+    h+='<div class="apgrow"><h3>'+esc(r[1])+'<i>'+esc(r[2])+'</i></h3><div class="apgopts">'+r[3].map(function(x,i){
+      return '<button class="apgo" data-apg="'+r[0]+':'+i+'" aria-pressed="'+(o[r[0]]===i)+'"><b>'+i+'</b>'+esc(x)+'</button>'}).join("")+'</div></div>';
+  });
+  h+='<div class="how"><b>What the total means</b>7–10 routine care · 4–6 needs help and close watching · 0–3 resuscitate now.</div>';
+  h+='<div class="pts"><b>Keep in mind</b><ul><li>The score never decides resuscitation. Breathing, heart rate and colour do: start first, score after.</li><li>Score at 1 minute and at 5 minutes. Below 7 at 5 minutes: score again every 5 minutes, up to 20 minutes.</li><li>Pulse: brachial artery or the base of the cord; a stethoscope is more accurate. Count 6 seconds × 10.</li><li>Blue hands and feet with a pink body is common at 1 minute: that is 1 for Appearance.</li><li>Baby being ventilated: stop for a few seconds to see the baby\'s own breathing before you score Respiration.</li></ul></div>';
+  h+='<button class="golink" data-go="nrp">Newborn: first 60 seconds ›</button>';
+  h+='<p class="src">Rows and bands: AET module "APGAR Assessment for Primary Care Paramedics". APGAR at 1 and 5 minutes: BCEHS guideline L02 Normal Labour and Delivery. It does not replace your own judgment.</p>';
+  app.innerHTML=h;
+}
+
+// ---------- Tool: the newborn's first 60 seconds, by the clock (BCEHS M09 / L02; step order = the NRP algorithm M09 uses) ----------
+var NRPS=[
+ ["0 s","Birth: note the time",["Term? Good tone? Breathing or crying?","All yes: skin to skin on the mother, dry, toque, keep warm. Cord: wait at least 2 minutes","Any no (floppy, limp, not breathing or crying): resuscitation area, carry on below"]],
+ ["0–30 s","Warm, dry, stimulate, open the airway",["Dry and take the wet towels away; toque on","Preterm or needing resuscitation: food-grade plastic bag up to the neck (nothing tied round the neck)","Stimulate: rub the back, flick the soles","Head neutral (small roll under the shoulders)","Suction mouth then nose only if blocked, or meconium in a baby who is not vigorous"]],
+ ["30 s","Check",["Breathing, or apnea / gasping?","Heart rate: stethoscope or the base of the cord, 6 seconds × 10","Tone"]],
+ ["By 60 s","Breathe for the baby",["Apnea, gasping, or heart rate below 100: bag-valve-mask on ROOM AIR","40–60 breaths a minute: breathe, two, three. Only a gentle chest rise","SpO₂ probe on the RIGHT hand","Cord: delay clamping at least 60 seconds; dry, stimulate and assess during the wait"]],
+ ["No rise","Chest not rising",["Mask seal","Reposition the head","Suction mouth and nose","Open the mouth","A little more pressure","PCP: supraglottic airway; use PEEP"]],
+ ["After 30 s","Of breaths that move the chest: heart rate again",["100 or more and breathing: stop ventilating, keep watching","60–99: keep ventilating","Below 60: compressions 3 : 1 with 100% oxygen (90 compressions + 30 breaths a minute)","Two thumbs on the lower third of the sternum, fingers round the back, one third of the chest depth","Heart rate again after 60 seconds of compressions"]]];
+var NRPSP=[["1 min","60–65%"],["2 min","65–70%"],["3 min","70–75%"],["4 min","75–80%"],["5 min","80–85%"],["10 min","85–95%"]];
+var nrpTimer=null;
+function nrpSecs(){return tools.nrp&&tools.nrp.t0?Math.max(0,Math.floor((Date.now()-tools.nrp.t0)/1000)):null}
+function nrpClockTime(ms){var d=new Date(ms), p=function(n){return (n<10?"0":"")+n}; return p(d.getHours())+":"+p(d.getMinutes())+":"+p(d.getSeconds())}
+function nrpLabel(){var sec=nrpSecs(); return sec==null?"By the clock: warm, dry, breathe":"Born "+nrpClockTime(tools.nrp.t0)}
+function nrpStage(sec){return sec==null?-1:sec<30?1:sec<45?2:sec<120?3:-1}
+function nrpSpIdx(sec){if(sec==null)return -1; var m=sec/60; return m<2?0:m<3?1:m<4?2:m<5?3:m<10?4:5}
+function nrpClock(){
+  var sec=nrpSecs();
+  if(sec==null)return '<button id="nrpstart">Baby is out: start the clock</button>';
+  var m=Math.floor(sec/60), ss=sec%60, tm=m+":"+(ss<10?"0":"")+ss, sp=NRPSP[nrpSpIdx(sec)];
+  var msg=sec<30?"Warm, dry, stimulate, open the airway":sec<60?"Check breathing, heart rate, tone. Not breathing or below 100: ventilate by 60 s":
+    sec<300?"APGAR at 1 minute"+(sec<120?" now":" done?")+". Next APGAR at 5:00":sec<360?"APGAR at 5 minutes now":"Below 7 at 5 minutes: APGAR every 5 minutes, up to 20";
+  return '<div class="nrpclock" data-r="'+(sec<30?"":sec<60?"go":"late")+'"><b>'+tm+'</b><span>'+msg+'<small>Born '+nrpClockTime(tools.nrp.t0)+' · SpO₂ target now (right hand): '+sp[1]+'</small></span></div>';
+}
+function nrpTick(){
+  if(hash()!=="nrp"||nrpSecs()==null){clearInterval(nrpTimer); nrpTimer=null; return}
+  var c=document.getElementById("n2sum"); if(!c){clearInterval(nrpTimer); nrpTimer=null; return}
+  var sec=nrpSecs(), key=sec+"";
+  if(c.getAttribute("data-s")===key)return;
+  c.setAttribute("data-s",key); c.innerHTML=nrpClock();
+  var stg=nrpStage(sec), spi=nrpSpIdx(sec);
+  [].forEach.call(document.querySelectorAll(".nrpstep"),function(e,i){var was=e.className.indexOf(" on")>=0; e.className="nrpstep"+(i===stg?" on":"");
+    if(i===stg&&!was)e.scrollIntoView({block:"start",behavior:"smooth"})});      // the step that is due now comes up under the clock
+  [].forEach.call(document.querySelectorAll(".spo div"),function(e,i){e.className=i===spi?"on":""});
+}
+function nrpPage(){
+  curIds=[];
+  var sec=nrpSecs(), stg=nrpStage(sec), spi=nrpSpIdx(sec);
+  var h='<div class="bar"><button class="back" data-go="" aria-label="All calls">‹</button><h2>Newborn: first 60 s</h2><button class="newpt" id="nrpclear">Clear</button></div>';
+  h+='<div id="n2sum">'+nrpClock()+'</div>';
+  NRPS.forEach(function(r,i){h+='<div class="nrpstep'+(i===stg?" on":"")+'"><h3><i>'+esc(r[0])+'</i>'+esc(r[1])+'</h3><ul>'+r[2].map(function(x){return '<li>'+esc(x)+'</li>'}).join("")+'</ul></div>'});
+  h+='<div class="grp" style="margin-top:16px">SpO₂ target after birth · right hand</div><div class="spo">'+NRPSP.map(function(x,i){return '<div'+(i===spi?' class="on"':'')+'>'+x[1]+'<small>'+x[0]+'</small></div>'}).join("")+'</div>';
+  h+='<div class="how"><b>Normal newborn</b>Heart rate 120–160 · breathing 35–60 a minute · axilla 36.5–37.5 °C.</div>';
+  h+='<div class="pts"><b>Keep in mind</b><ul><li>Ventilation is the treatment. Most babies who need help only need effective breaths.</li><li>Cold kills: warm room, ambulance heater on, hat, dry towels, plastic bag for the preterm baby.</li><li>Routine suction is no longer recommended.</li><li>Resuscitate any newborn with signs of life, or when the gestation is believed to be 22 weeks or more. Stopping: with CliniCall and the family.</li><li>Convey early to the closest hospital with a birthing centre; ask for more hands (ACP: advanced airway, epinephrine).</li></ul></div>';
+  h+='<button class="golink" data-go="apgar">Newborn: APGAR score ›</button>';
+  h+='<p class="src">BCEHS guidelines M09 Neonatal Resuscitation and L02 Normal Labour and Delivery (cord, warmth, suction, room air, SpO₂ targets, vital signs). The order of the steps is the Neonatal Resuscitation Program (NRP) algorithm that M09 follows; ventilation rate and the 3 : 1 ratio are NRP\'s. It does not replace the guideline or your own judgment.</p>';
+  app.innerHTML=h;
+  if(nrpTimer){clearInterval(nrpTimer); nrpTimer=null}
+  if(sec!=null)nrpTimer=setInterval(nrpTick,250);
+}
+
 function route(){
   var id=hash(), c=find(id);
   hideSheet();
-  if(HO[id]&&!adding)handover(id); else if(id==="fi"&&!adding)fiPage(); else if(id==="news2"&&!adding)news2Page(); else if(id==="rass"&&!adding)rassPage(); else if(id==="sirs"&&!adding)sirsPage(); else if(id==="simap"&&!adding)simapPage(); else if(id==="pat"&&!adding)patPage(); else if(id==="hb"&&!adding)hbPage(); else if(c&&!adding)card(c); else home();
+  if(HO[id]&&!adding)handover(id); else if(id==="fi"&&!adding)fiPage(); else if(id==="news2"&&!adding)news2Page(); else if(id==="rass"&&!adding)rassPage(); else if(id==="sirs"&&!adding)sirsPage(); else if(id==="simap"&&!adding)simapPage(); else if(id==="pat"&&!adding)patPage(); else if(id==="apgar"&&!adding)apgarPage(); else if(id==="nrp"&&!adding)nrpPage(); else if(id==="hb"&&!adding)hbPage(); else if(c&&!adding)card(c); else home();
   dock();
   window.scrollTo(0,0);
 }
@@ -1460,7 +1576,7 @@ document.addEventListener("click",function(e){
   else if(t.id==="missbtn")noteSheet();
   else if(t.id==="savenote"){var x=(document.getElementById("notetext").value||"").trim();
     if(x){notes.unshift({t:Date.now(),c:curIds.length?curIds.map(function(i){return SN[i]}).join(" + "):cur==="fi"?"Functional inquiry":"Home",x:x}); saveNotes()}
-    hideSheet(); if(!find(cur)&&!HO[cur]&&cur!=="fi"&&cur!=="news2"&&cur!=="rass"&&cur!=="sirs"&&cur!=="simap"&&cur!=="pat"&&cur!=="hb")route();
+    hideSheet(); if(!find(cur)&&!HO[cur]&&cur!=="fi"&&cur!=="news2"&&cur!=="rass"&&cur!=="sirs"&&cur!=="simap"&&cur!=="pat"&&cur!=="hb"&&cur!=="apgar"&&cur!=="nrp")route();
     if(x){openSheet(hd("Saved ✓")+'<p class="hint">Your notes are at the bottom of the home screen.</p>'); setTimeout(function(){if(!sheetCue&&sheetEl.textContent.indexOf("Saved")>=0)hideSheet()},1500)}}
   else if(t.id==="copynotes")copyNotes(t);
   else if(t.id==="delnotes"){ if(t.getAttribute("data-sure")){notes=[]; saveNotes(); route()} else {t.setAttribute("data-sure","1"); t.textContent="Tap again to delete all"} }
@@ -1480,6 +1596,12 @@ document.addEventListener("click",function(e){
   else if(t.hasAttribute("data-pat")){var pk=t.getAttribute("data-pat").split(":"), ps=patState(); if(ps[pk[0]]===pk[1])delete ps[pk[0]]; else ps[pk[0]]=pk[1]; save();
     [].forEach.call(t.parentNode.children,function(b){b.setAttribute("aria-pressed",b.getAttribute("data-pat")===pk[0]+":"+ps[pk[0]]?"true":"false")}); document.getElementById("n2sum").innerHTML=patSum(); document.getElementById("pattab").innerHTML=patTable()}
   else if(t.id==="patclear"){delete tools.pat; save(); patPage()}
+  else if(t.hasAttribute("data-apg")){var ak=t.getAttribute("data-apg").split(":"), as=apgState(), ao=as["s"+as.t]; if(ao[ak[0]]===+ak[1])delete ao[ak[0]]; else ao[ak[0]]=+ak[1]; save();
+    [].forEach.call(t.parentNode.children,function(b){b.setAttribute("aria-pressed",b===t&&ao[ak[0]]!=null?"true":"false")}); document.getElementById("n2sum").innerHTML=apgSum(); document.getElementById("apgsegs").innerHTML=apgSegs()}
+  else if(t.hasAttribute("data-apt")){var at=apgState(), av=+t.getAttribute("data-apt"); if(at.t!==av){at.t=av; save(); apgarPage(); window.scrollTo(0,0)}}
+  else if(t.id==="apgclear"){delete tools.apgar; save(); apgarPage(); window.scrollTo(0,0)}
+  else if(t.id==="nrpstart"){tools.nrp={t0:Date.now()}; save(); nrpPage()}
+  else if(t.id==="nrpclear"){if(!tools.nrp||t.getAttribute("data-sure")){delete tools.nrp; save(); nrpPage(); window.scrollTo(0,0)} else {t.setAttribute("data-sure","1"); t.textContent="Sure?"}}
   else if(t.id==="hbgo"){var pw=document.getElementById("hbpw").value; if(pw)hbUnlock(pw)}
   else if(t.id==="hbclear"){hbQuery=""; hbOpen={}; hbPage()}
   else if(t.hasAttribute("data-hbx")){hbQuery=t.getAttribute("data-hbx"); hbOpen={}; hbPage(true)}
@@ -1499,7 +1621,7 @@ route();
 </script>
 <script>
 (function(){
-  var el=document.getElementById('offl'), V='13 Dec 2026 10:47';
+  var el=document.getElementById('offl'), V='13 Dec 2026 10:54';
   function say(t){el.textContent=t+' · Version '+V}
   if(!('serviceWorker' in navigator)||!window.isSecureContext){say('Offline use is not available in this browser');return}
   var had=!!navigator.serviceWorker.controller;
