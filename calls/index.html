@@ -245,6 +245,33 @@ body.docked{padding-bottom:calc(84px + env(safe-area-inset-bottom,0px))}
 .how b{display:block}
 .how ol{margin:6px 0 0;padding-left:20px}
 .how li{margin-top:3px}
+
+/* Tools 2: SIRS sepsis check; shock index + MAP from three typed numbers. */
+.sirs{display:grid;grid-template-columns:1fr;gap:6px;margin-top:8px}
+.sirsb{display:flex;align-items:center;gap:10px;min-height:56px;padding:7px 12px;border:1px solid var(--line);border-radius:10px;background:var(--surface);text-align:left;font-weight:700;font-size:18px;line-height:1.2}
+.sirsb::before{content:"";flex:none;width:22px;height:22px;border:2px solid var(--muted);border-radius:6px}
+.sirsb small{display:block;font-weight:400;font-size:13px;color:var(--muted);margin-top:2px}
+.sirsb[aria-pressed="true"]{background:var(--yes-bg);border-color:var(--yes-line);color:var(--yes-fg)}
+.sirsb[aria-pressed="true"]::before{content:"✓";border-color:var(--yes-fg);font-size:17px;line-height:19px;text-align:center}
+.sirsb[aria-pressed="true"] small{color:inherit}
+.sirsb.inf{margin-top:8px}
+.pts{margin:12px 0 4px;padding:10px 12px;border-radius:10px;background:var(--accent-soft);font-size:15px;line-height:1.35}
+.pts b{display:block;margin-bottom:2px}
+.pts ul{margin:4px 0 0;padding-left:19px}
+.pts li{margin-top:3px}
+.vin{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin-top:10px}
+.vin label{display:block;font-family:var(--display);font-size:16px;font-weight:700;text-transform:uppercase;letter-spacing:.06em;color:var(--muted)}
+.vin input{width:100%;box-sizing:border-box;margin-top:3px;min-height:58px;padding:4px 8px;border:2px solid var(--line);border-radius:10px;background:var(--surface);color:var(--fg);font:700 28px var(--body);text-align:center}
+.vin input:focus{outline:none;border-color:var(--accent)}
+.vout{display:flex;align-items:center;gap:12px;margin-top:10px;padding:10px 12px;border-radius:12px;border:2px solid var(--line);background:var(--surface)}
+.vout b{flex:none;min-width:84px;font-family:var(--display);font-size:42px;line-height:1;text-align:center}
+.vout span{font-size:16px;line-height:1.25;font-weight:700}
+.vout small{display:block;font-weight:400;font-size:13px;line-height:1.25;margin-top:2px;opacity:.85}
+.vout[data-r="low"]{background:#CDEED9;border-color:#1E7A4C;color:#0C2E1C}
+.vout[data-r="lowmed"]{background:#FFE89A;border-color:#A86C00;color:#231700}
+.vout[data-r="med"]{background:#FFC98A;border-color:#9A4B00;color:#2B1400}
+.vout[data-r="high"]{background:#F6B0A8;border-color:#8C1D18;color:#2E0906}
+.tools2 .tile.tool{min-height:54px}
 </style>
 </head>
 <body>
@@ -704,7 +731,7 @@ var FI=[
 ["Immune · general",[["Fever / chills","fever"],["Tired / weak all over","tired|weak: all|very weak|weak / light|still dizzy or weak"],["Weight loss / night sweats","weight loss|night sweats"],["Recent infection / antibiotics","infection|antibiotic"],["Chemo / steroids / transplant","chemo|steroid|immune|transplant"]]]
 ];
 var FIOFF={"cardiac-arrest":1,"sick-child":1};   // no one to ask / questions go to the parent
-var FIWORDS="functional inquiry fi review of systems ros head to toe anything else news2 news score early warning rass agitation sedation calculator tools";
+var FIWORDS="functional inquiry fi review of systems ros head to toe anything else news2 news score early warning rass agitation sedation calculator tools sirs sepsis septic infection shock index si map mean arterial pressure";
 // One-tap time stamps offered on each card. Labels in TSET are onset-type times (ATMIST "Time"); the rest count as treatment.
 var TX={_:["Onset","Med given"],
 "chest-pain":["Aspirin","Nitro"],"breathing":["Puffer"],"allergic":["Exposure","Epi"],"choking":["Cleared"],
@@ -750,7 +777,7 @@ function gname(code){var n=typeof CPGN!=="undefined"&&CPGN[code]; return code.in
 function pops(d){return !!d.chg&&!/^if /i.test(d.chg)}   // a note that starts "If ..." has its own condition, so it does not pop up on a plain YES
 function gshort(code){return code.indexOf("DM:")===0?"drug monograph":code}
 
-function fiTile(){return '<div class="grp">Any call</div><div class="grid3"><button class="tile wide" data-go="fi" data-keep>Functional inquiry<small>Anything else? Head-to-toe points by body system</small></button></div><div class="tools2"><button class="tile tool" data-go="news2" data-keep>NEWS2 calculator<small>'+esc(n2Label())+'</small></button><button class="tile tool" data-go="rass" data-keep>RASS<small>'+esc(rassLabel())+'</small></button></div>'}
+function fiTile(){return '<div class="grp">Any call</div><div class="grid3"><button class="tile wide" data-go="fi" data-keep>Functional inquiry<small>Anything else? Head-to-toe points by body system</small></button></div><div class="tools2"><button class="tile tool" data-go="news2" data-keep>NEWS2 calculator<small>'+esc(n2Label())+'</small></button><button class="tile tool" data-go="sirs" data-keep>SIRS · sepsis<small>'+esc(sirsLabel())+'</small></button><button class="tile tool" data-go="simap" data-keep>Shock index · MAP<small>'+esc(vLabel())+'</small></button><button class="tile tool" data-go="rass" data-keep>RASS<small>'+esc(rassLabel())+'</small></button></div>'}
 function tile(id){return '<button class="tile" data-go="'+id+'">'+esc(SN[id])+'</button>'}
 function list(q){
   var h="";
@@ -1032,10 +1059,81 @@ function rassPage(){
   app.innerHTML=h;
 }
 
+// ---------- Tools 2: SIRS sepsis check, shock index and MAP ----------
+// SIRS (ACCP/SCCM 1992): 2 or more of temperature > 38 or < 36, heart rate > 90, respiratory rate > 20, abnormal white
+// cell count. The white cell count is a hospital test, so three can be checked on a call. SIRS plus an infection = sepsis.
+var SIRS=[["t","Temp above 38.0 or below 36.0","°C"],["hr","Heart rate above 90","per minute"],["rr","Resp rate above 20","per minute"]];
+function sirsState(){if(!tools.sirs)tools.sirs={}; return tools.sirs}
+function sirsCount(){var st=sirsState(); return SIRS.filter(function(r){return st[r[0]]}).length}
+function sirsLabel(){var st=tools.sirs||{}, n=tools.sirs?sirsCount():0; return n||st.inf?n+" of 3"+(n>=2&&st.inf?" + infection":""):"Sepsis check"}
+function sirsSum(){
+  var st=sirsState(), n=sirsCount(), r, a, b;
+  if(n>=2&&st.inf){r="high"; a="Think sepsis"; b="SIRS positive and an infection is suspected"}
+  else if(n>=2){r="med"; a="SIRS positive"; b="2 or more. Is there an infection? Tick it below"}
+  else if(n||st.inf){r="lowmed"; a="SIRS not met"; b=(st.inf?"Infection suspected, ":"")+n+" of 3. No fever does not rule sepsis out"}
+  else return '<div class="n2sum"><b>–</b><span>SIRS<small>Tick what is true for this patient</small></span></div>';
+  return '<div class="n2sum" data-r="'+r+'"><b>'+n+'</b><span>'+a+'<small>'+b+'</small></span></div>';
+}
+function sirsPage(){
+  curIds=[];
+  var st=sirsState();
+  var h='<div class="bar"><button class="back" data-go="" aria-label="All calls">‹</button><h2>SIRS · sepsis</h2><button class="newpt" id="sirsclear">Clear</button></div>';
+  h+='<div id="n2sum">'+sirsSum()+'</div><div class="sirs">';
+  SIRS.forEach(function(r){h+='<button class="sirsb" data-sirs="'+r[0]+'" aria-pressed="'+!!st[r[0]]+'"><span>'+esc(r[1])+'<small>'+esc(r[2])+'</small></span></button>'});
+  h+='<button class="sirsb inf" data-sirs="inf" aria-pressed="'+!!st.inf+'"><span>Infection suspected or known<small>cough, urine, wound, belly, line or catheter, recent surgery…</small></span></button></div>';
+  h+='<div class="pts"><b>BCEHS sepsis guideline: keep in mind</b><ul><li>No fever does not rule sepsis out. Older patients often have none; ask about Tylenol or Advil.</li><li>A low temperature in sepsis is a bad sign.</li><li>Blood sugar above 7.7 with no diabetes points to sepsis.</li><li>Higher risk: over 65, weak immune system, diabetes, obesity, cancer, in hospital in the last 90 days.</li><li>Look at the whole body for mottling or a rash that does not blanch.</li><li>Get a NEWS2. Oxygen to keep SpO₂ 94% or more. Do not walk the patient.</li><li>Tell the hospital early if the patient is immunocompromised.</li></ul></div>';
+  h+='<p class="src">SIRS criteria: ACCP/SCCM consensus (1992). The fourth criterion, the white cell count, is a hospital test. The points in the box are from BCEHS guideline K02 Sepsis, which lists SIRS and qSOFA as identification tools and asks for a NEWS2 on every patient. It does not replace your own judgment.</p>';
+  app.innerHTML=h;
+}
+// Shock index = heart rate / systolic. MAP = (systolic + 2 x diastolic) / 3.
+function vState(){if(!tools.v)tools.v={}; return tools.v}
+function vNum(k){var x=parseFloat(vState()[k]); return isFinite(x)&&x>0?x:null}
+function vCalc(){
+  var hr=vNum("hr"), sbp=vNum("sbp"), dbp=vNum("dbp"), o={};
+  if(hr>=20&&sbp>=40)o.si=Math.round(hr/sbp*100)/100;          // nothing while a number is still half typed
+  if(sbp>=40&&dbp>=20&&dbp<sbp)o.map=Math.round((sbp+2*dbp)/3);
+  return o;
+}
+function vLabel(){var o=tools.v?vCalc():{}, a=[]; if(o.si!=null)a.push("SI "+o.si.toFixed(2)); if(o.map!=null)a.push("MAP "+o.map); return a.length?a.join(" · "):"From HR and blood pressure"}
+function vOut(){
+  var o=vCalc(), h="", r, a, b;
+  if(o.si==null)h+='<div class="vout"><b>–</b><span>Shock index<small>Heart rate ÷ systolic. Needs HR and systolic</small></span></div>';
+  else{
+    if(o.si>=1){r="high"; a="Critical"; b="1.0 or more: the heart rate is higher than the systolic"}
+    else if(o.si>0.9){r="high"; a="High risk of shock"; b="Above 0.9"}
+    else if(o.si>0.7){r="lowmed"; a="Early compensation, be alert"; b="0.7 to 0.9"+(o.si>0.8?". In suspected sepsis above 0.8 is high risk":"")}
+    else{r="low"; a="Normal adult range"; b=o.si<0.5?"Below 0.5":"0.5 to 0.7"}
+    h+='<div class="vout" data-r="'+r+'"><b>'+o.si.toFixed(2)+'</b><span>Shock index: '+a+'<small>'+b+'</small></span></div>';
+  }
+  if(o.map==null)h+='<div class="vout"><b>–</b><span>MAP<small>(Systolic + 2 × diastolic) ÷ 3. Needs systolic and diastolic</small></span></div>';
+  else{
+    if(o.map<65){r="high"; a="Low"; b="Below 65: organs may not be getting enough blood"}
+    else if(o.map<=100){r="low"; a="Normal"; b=o.map<70?"65 to 69: low end of normal":"70 to 100"}
+    else{r="lowmed"; a="High"; b="Above 100"}
+    h+='<div class="vout" data-r="'+r+'"><b>'+o.map+'</b><span>MAP: '+a+'<small>'+b+' mmHg</small></span></div>';
+  }
+  return h;
+}
+function simapPage(){
+  curIds=[];
+  var st=vState();
+  function inp(k,l){return '<div><label for="v-'+k+'">'+l+'</label><input id="v-'+k+'" data-v="'+k+'" type="text" inputmode="numeric" pattern="[0-9]*" autocomplete="off" maxlength="3" value="'+attr(st[k]||"")+'"></div>'}
+  var h='<div class="bar"><button class="back" data-go="" aria-label="All calls">‹</button><h2>Shock index · MAP</h2><button class="newpt" id="vclear">Clear</button></div>';
+  h+='<div class="vin">'+inp("hr","Heart rate")+inp("sbp","Systolic")+inp("dbp","Diastolic")+'</div>';
+  h+='<div id="vout">'+vOut()+'</div>';
+  h+='<div class="pts"><b>Shock index</b><ul><li>0.5 to 0.7 normal · 0.7 to 0.9 early compensation · above 0.9 high risk · 1.0 or more critical.</li><li>It shows shock while the blood pressure still looks normal: HR 115 with 110/70 is 1.05.</li><li>Suspected sepsis: above 0.8 is high risk.</li></ul></div>';
+  h+='<div class="pts"><b>MAP targets in BCEHS guidelines</b><ul><li>Sepsis: MAP above 65 (the critical care paramedic target).</li><li>Stroke: MAP above 65 and systolic above 90.</li><li>Aortic dissection with low pressure: 65 is enough, do not over-resuscitate.</li><li>Head trauma: 85 to 90, or systolic 120.</li><li>Isolated spinal cord injury: above 80 to 85.</li></ul></div>';
+  h+='<p class="src">Shock index bands as taught in the AET Shock Index course (0.5–0.7 normal, above 0.9 high risk); BCEHS L09 Postpartum Hemorrhage asks for a shock index in the unstable patient. MAP normal range 70–100 from the AET MAP course. MAP targets: BCEHS K02 Sepsis, F03 Stroke, C05 Acute Aortic Dissection, H03 Head Trauma, H05 Spinal Cord and Neck Trauma. Adults only. It does not replace your own judgment.</p>';
+  app.innerHTML=h;
+}
+app.addEventListener("input",function(e){var t=e.target;
+  if(t.hasAttribute&&t.hasAttribute("data-v")){var v=t.value.replace(/[^0-9]/g,""); if(v!==t.value)t.value=v; vState()[t.getAttribute("data-v")]=v; save(); document.getElementById("vout").innerHTML=vOut()}
+});
+
 function route(){
   var id=hash(), c=find(id);
   hideSheet();
-  if(HO[id]&&!adding)handover(id); else if(id==="fi"&&!adding)fiPage(); else if(id==="news2"&&!adding)news2Page(); else if(id==="rass"&&!adding)rassPage(); else if(c&&!adding)card(c); else home();
+  if(HO[id]&&!adding)handover(id); else if(id==="fi"&&!adding)fiPage(); else if(id==="news2"&&!adding)news2Page(); else if(id==="rass"&&!adding)rassPage(); else if(id==="sirs"&&!adding)sirsPage(); else if(id==="simap"&&!adding)simapPage(); else if(c&&!adding)card(c); else home();
   dock();
   window.scrollTo(0,0);
 }
@@ -1083,7 +1181,7 @@ document.addEventListener("click",function(e){
   else if(t.id==="missbtn")noteSheet();
   else if(t.id==="savenote"){var x=(document.getElementById("notetext").value||"").trim();
     if(x){notes.unshift({t:Date.now(),c:curIds.length?curIds.map(function(i){return SN[i]}).join(" + "):cur==="fi"?"Functional inquiry":"Home",x:x}); saveNotes()}
-    hideSheet(); if(!find(cur)&&!HO[cur]&&cur!=="fi"&&cur!=="news2"&&cur!=="rass")route();
+    hideSheet(); if(!find(cur)&&!HO[cur]&&cur!=="fi"&&cur!=="news2"&&cur!=="rass"&&cur!=="sirs"&&cur!=="simap")route();
     if(x){openSheet(hd("Saved ✓")+'<p class="hint">Your notes are at the bottom of the home screen.</p>'); setTimeout(function(){if(!sheetCue&&sheetEl.textContent.indexOf("Saved")>=0)hideSheet()},1500)}}
   else if(t.id==="copynotes")copyNotes(t);
   else if(t.id==="delnotes"){ if(t.getAttribute("data-sure")){notes=[]; saveNotes(); route()} else {t.setAttribute("data-sure","1"); t.textContent="Tap again to delete all"} }
@@ -1095,6 +1193,9 @@ document.addEventListener("click",function(e){
   else if(t.id==="n2clear"){tools.n2={sc:1}; save(); news2Page(); window.scrollTo(0,0)}
   else if(t.hasAttribute("data-rass")){var rv=t.getAttribute("data-rass"); if(tools.rass===rv)delete tools.rass; else tools.rass=rv; save(); [].forEach.call(document.querySelectorAll(".rassrow"),function(b){b.setAttribute("aria-pressed",b.getAttribute("data-rass")===tools.rass?"true":"false")})}
   else if(t.id==="rassclear"){delete tools.rass; save(); rassPage()}
+  else if(t.hasAttribute("data-sirs")){var sk=t.getAttribute("data-sirs"), ss=sirsState(); if(ss[sk])delete ss[sk]; else ss[sk]=1; save(); t.setAttribute("aria-pressed",ss[sk]?"true":"false"); document.getElementById("n2sum").innerHTML=sirsSum()}
+  else if(t.id==="sirsclear"){delete tools.sirs; save(); sirsPage()}
+  else if(t.id==="vclear"){delete tools.v; save(); simapPage()}
   else if(t.hasAttribute("data-go")){var id=t.getAttribute("data-go");
     if(adding&&id){var p=adding; if(id!==p&&extra.indexOf(id)<0)extra.push(id); adding=""; query=""; go(p)}
     else{ if(HO[id]&&!HO[cur])from=cur; if(id&&!t.hasAttribute("data-keep"))extra=[]; adding=""; query=""; go(id) }}
@@ -1110,7 +1211,7 @@ route();
 </script>
 <script>
 (function(){
-  var el=document.getElementById('offl'), V='13 Dec 2026 09:57';
+  var el=document.getElementById('offl'), V='13 Dec 2026 10:07';
   function say(t){el.textContent=t+' · Version '+V}
   if(!('serviceWorker' in navigator)||!window.isSecureContext){say('Offline use is not available in this browser');return}
   var had=!!navigator.serviceWorker.controller;
