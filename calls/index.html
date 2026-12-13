@@ -1110,18 +1110,30 @@ route();
 </script>
 <script>
 (function(){
-  var el=document.getElementById('offl'), V='13 Dec 2026 09:50';
+  var el=document.getElementById('offl'), V='13 Dec 2026 09:55';
   function say(t){el.textContent=t+' · Version '+V}
   if(!('serviceWorker' in navigator)||!window.isSecureContext){say('Offline use is not available in this browser');return}
   var had=!!navigator.serviceWorker.controller;
   say(had?'Offline ready \u2713':'Saving for offline use\u2026');
-  navigator.serviceWorker.register('./sw.js').then(function(){return navigator.serviceWorker.ready})
+  var reg=null, pend=false;
+  navigator.serviceWorker.register('./sw.js').then(function(r){reg=r; return navigator.serviceWorker.ready})
     .then(function(){say('Offline ready \u2713 works with no signal')})
     .catch(function(){say('Could not save for offline use')});
+  // 2026-12-13 ("app没更新"): a phone brings the app back from the background instead of loading it again, so the
+  // check for a new build that runs on load never ran. Now it looks for one every time the app comes to the front.
+  document.addEventListener('visibilitychange',function(){
+    if(document.visibilityState!=='visible')return;
+    if(pend){location.reload();return}
+    if(reg)try{reg.update()}catch(e){}
+  });
   navigator.serviceWorker.addEventListener('controllerchange',function(){
     if(!had){had=true;return}
-    if(!location.hash.replace('#','')&&!Object.keys(done).length)location.reload();
-    else say('Update saved, it loads next time you open the app');
+    // Her taps are saved and the page comes back on the same card, so loading the new build loses nothing.
+    // Home screen or app in the background: load it now. On a card (or while typing a note): wait until she next
+    // comes back to the app, so the card does not jump under her thumb in the middle of a call.
+    var nt=document.getElementById('notetext');
+    if((!location.hash.replace('#','')||document.visibilityState!=='visible')&&!(nt&&nt.value))location.reload();
+    else{pend=true; say('Update ready, it loads the next time you come back to the app')}
   });
 })();
 </script>
