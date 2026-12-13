@@ -207,6 +207,44 @@ body.docked{padding-bottom:calc(84px + env(safe-area-inset-bottom,0px))}
 .row[aria-pressed="true"] .L{background:var(--ok)}
 .row .y{display:block;margin-top:4px;padding:2px 7px;border-radius:6px;background:var(--yes-bg);color:var(--yes-fg);font-size:15px;font-weight:700;line-height:1.3}
 .use .y{padding:1px 6px;border-radius:5px;background:var(--yes-bg);color:var(--yes-fg);font-weight:700}
+
+/* Tools: NEWS2 calculator and RASS. Tap a band, the score adds itself up. */
+.tools2{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-top:6px}
+.tile.tool small{display:block;font-weight:400;font-size:13px;line-height:1.2;color:var(--muted);margin-top:2px}
+#n2sum{position:sticky;top:calc(env(safe-area-inset-top,0px) + 61px);z-index:4;background:var(--bg);padding:7px 0 5px}
+.n2sum{display:flex;align-items:center;gap:12px;padding:9px 12px;border-radius:12px;border:2px solid var(--line);background:var(--surface)}
+.n2sum b{flex:none;min-width:56px;font-family:var(--display);font-size:46px;line-height:1;text-align:center}
+.n2sum span{font-size:16px;line-height:1.25;font-weight:700}
+.n2sum small{display:block;font-weight:400;font-size:13px;line-height:1.25;margin-top:2px;opacity:.85}
+.n2sum[data-r="low"]{background:#CDEED9;border-color:#1E7A4C;color:#0C2E1C}
+.n2sum[data-r="lowmed"]{background:#FFE89A;border-color:#A86C00;color:#231700}
+.n2sum[data-r="med"]{background:#FFC98A;border-color:#9A4B00;color:#2B1400}
+.n2sum[data-r="high"]{background:#F6B0A8;border-color:#8C1D18;color:#2E0906}
+.segs{display:flex;gap:6px;margin-top:8px}
+.seg2{flex:1;min-height:44px;padding:4px 6px;border:1px solid var(--line);border-radius:10px;background:var(--surface);font-weight:700;font-size:15px;line-height:1.15}
+.seg2[aria-pressed="true"]{background:var(--accent);color:var(--bg);border-color:var(--accent)}
+.n2row{margin-top:11px}
+.n2row h3{display:flex;justify-content:space-between;align-items:baseline;margin:0 0 4px;font-family:var(--display);font-size:17px;font-weight:700;text-transform:uppercase;letter-spacing:.06em;color:var(--muted)}
+.n2row h3 i{font-style:normal;font-family:var(--body);font-size:13px;letter-spacing:0;text-transform:none}
+.n2opts{display:grid;grid-template-columns:repeat(auto-fit,minmax(72px,1fr));gap:6px}
+.n2o{min-height:54px;padding:5px 3px;border:1px solid var(--line);border-radius:10px;background:var(--surface);font-weight:700;font-size:16px;line-height:1.1;text-align:center;overflow-wrap:anywhere}
+.n2o small{display:block;font-weight:400;font-size:12px;color:var(--muted);margin-top:3px}
+.n2o[aria-pressed="true"]{outline:3px solid var(--fg);outline-offset:-3px}
+.n2o[aria-pressed="true"] small{color:inherit}
+.n2o[aria-pressed="true"][data-p="0"]{background:#CDEED9;color:#0C2E1C}
+.n2o[aria-pressed="true"][data-p="1"]{background:#FFE89A;color:#231700}
+.n2o[aria-pressed="true"][data-p="2"]{background:#FFC98A;color:#2B1400}
+.n2o[aria-pressed="true"][data-p="3"]{background:#F6B0A8;color:#2E0906}
+.rassrow{display:flex;gap:10px;align-items:center;width:100%;min-height:56px;margin-top:6px;padding:7px 10px;border:1px solid var(--line);border-radius:10px;background:var(--surface);text-align:left}
+.rassrow b{flex:none;width:44px;font-family:var(--display);font-size:28px;line-height:1;text-align:center}
+.rassrow span{flex:1;min-width:0;font-weight:700;font-size:16px;line-height:1.2}
+.rassrow small{display:block;font-weight:400;font-size:13px;line-height:1.25;color:var(--muted);margin-top:2px}
+.rassrow[aria-pressed="true"]{background:var(--yes-bg);border-color:var(--yes-line);color:var(--yes-fg)}
+.rassrow[aria-pressed="true"] small{color:inherit}
+.how{margin:12px 0 4px;padding:10px 12px;border-radius:10px;background:var(--accent-soft);font-size:15px;line-height:1.35}
+.how b{display:block}
+.how ol{margin:6px 0 0;padding-left:20px}
+.how li{margin-top:3px}
 </style>
 </head>
 <body>
@@ -666,7 +704,7 @@ var FI=[
 ["Immune · general",[["Fever / chills","fever"],["Tired / weak all over","tired|weak: all|very weak|weak / light|still dizzy or weak"],["Weight loss / night sweats","weight loss|night sweats"],["Recent infection / antibiotics","infection|antibiotic"],["Chemo / steroids / transplant","chemo|steroid|immune|transplant"]]]
 ];
 var FIOFF={"cardiac-arrest":1,"sick-child":1};   // no one to ask / questions go to the parent
-var FIWORDS="functional inquiry fi review of systems ros head to toe anything else";
+var FIWORDS="functional inquiry fi review of systems ros head to toe anything else news2 news score early warning rass agitation sedation calculator tools";
 // One-tap time stamps offered on each card. Labels in TSET are onset-type times (ATMIST "Time"); the rest count as treatment.
 var TX={_:["Onset","Med given"],
 "chest-pain":["Aspirin","Nitro"],"breathing":["Puffer"],"allergic":["Exposure","Epi"],"choking":["Cleared"],
@@ -690,7 +728,8 @@ var saved={}, primary="", firstCard=true, curIds=[];
 var view="s"; try{if(localStorage.getItem("cq-view")==="q")view="q"}catch(e){}
 try{saved=JSON.parse(localStorage.getItem("cq-state")||"{}")||{}}catch(e){saved={}}
 if(saved.t&&Date.now()-saved.t<3*3600*1000&&saved.done){done=saved.done; yes=saved.yes||{}; stamps=saved.stamps||[]} else saved={};
-function save(){try{localStorage.setItem("cq-state",JSON.stringify({t:Date.now(),done:done,yes:yes,stamps:stamps,primary:primary,extra:extra}))}catch(e){}}
+var tools=saved.tools||{};   // NEWS2 picks and the RASS level for this patient: {n2:{rr:2,...,sc:1}, rass:"+2"}
+function save(){try{localStorage.setItem("cq-state",JSON.stringify({t:Date.now(),done:done,yes:yes,stamps:stamps,primary:primary,extra:extra,tools:tools}))}catch(e){}}
 try{recent=JSON.parse(localStorage.getItem("cq-recent")||"[]").filter(function(i){return !!SN[i]})}catch(e){recent=[]}
 try{notes=JSON.parse(localStorage.getItem("cq-notes")||"[]")||[]}catch(e){notes=[]}
 function saveNotes(){try{localStorage.setItem("cq-notes",JSON.stringify(notes))}catch(e){}}
@@ -711,7 +750,7 @@ function gname(code){var n=typeof CPGN!=="undefined"&&CPGN[code]; return code.in
 function pops(d){return !!d.chg&&!/^if /i.test(d.chg)}   // a note that starts "If ..." has its own condition, so it does not pop up on a plain YES
 function gshort(code){return code.indexOf("DM:")===0?"drug monograph":code}
 
-function fiTile(){return '<div class="grp">Any call</div><div class="grid3"><button class="tile wide" data-go="fi" data-keep>Functional inquiry<small>Anything else? Head-to-toe points by body system</small></button></div>'}
+function fiTile(){return '<div class="grp">Any call</div><div class="grid3"><button class="tile wide" data-go="fi" data-keep>Functional inquiry<small>Anything else? Head-to-toe points by body system</small></button></div><div class="tools2"><button class="tile tool" data-go="news2" data-keep>NEWS2 calculator<small>'+esc(n2Label())+'</small></button><button class="tile tool" data-go="rass" data-keep>RASS<small>'+esc(rassLabel())+'</small></button></div>'}
 function tile(id){return '<button class="tile" data-go="'+id+'">'+esc(SN[id])+'</button>'}
 function list(q){
   var h="";
@@ -927,10 +966,76 @@ sheetEl.addEventListener("input",function(e){var t=e.target, i;
   else if(t.hasAttribute("data-sl")){i=+t.getAttribute("data-sl"); if(stamps[i]){stamps[i].l=t.value; save(); dock()}}
 });
 
+
+// ---------- Tools: NEWS2 calculator and RASS ----------
+// NEWS2 bands are the Royal College of Physicians chart (2017), the one BCEHS uses. Each row: [label, points].
+// SpO2 Scale 2 is for patients diagnosed with COPD (BCEHS A02); at 93% or more it only scores while on oxygen.
+var N2=[
+ {k:"rr",n:"Respiratory rate",u:"/min",o:[["≤ 8",3],["9–11",1],["12–20",0],["21–24",2],["≥ 25",3]]},
+ {k:"sp",n:"SpO₂",u:"%",o:[["≤ 91",3],["92–93",2],["94–95",1],["≥ 96",0]],
+  o2:[["≤ 83",3],["84–85",2],["86–87",1],["88–92",0],["≥ 93 on air",0],["93–94 on O₂",1],["95–96 on O₂",2],["≥ 97 on O₂",3]]},
+ {k:"ox",n:"Air or oxygen",u:"",o:[["Air",0],["Oxygen",2]]},
+ {k:"bp",n:"Systolic BP",u:"mmHg",o:[["≤ 90",3],["91–100",2],["101–110",1],["111–219",0],["≥ 220",3]]},
+ {k:"hr",n:"Pulse",u:"/min",o:[["≤ 40",3],["41–50",1],["51–90",0],["91–110",1],["111–130",2],["≥ 131",3]]},
+ {k:"av",n:"Consciousness",u:"",o:[["Alert",0],["New confusion, V, P or U",3]]},
+ {k:"t",n:"Temperature",u:"°C",o:[["≤ 35.0",3],["35.1–36.0",1],["36.1–38.0",0],["38.1–39.0",1],["≥ 39.1",2]]}
+];
+function n2State(){if(!tools.n2)tools.n2={sc:1}; return tools.n2}
+function n2Opts(r){return r.k==="sp"&&n2State().sc===2?r.o2:r.o}
+function n2Calc(){
+  var st=n2State(), tot=0, n=0, three=false;
+  N2.forEach(function(r){var i=st[r.k]; if(i==null)return; var o=n2Opts(r)[i]; if(!o)return; n++; tot+=o[1]; if(o[1]===3)three=true});
+  var r=tot>=7?"high":tot>=5?"med":three?"lowmed":"low";
+  return {tot:tot,n:n,three:three,r:r};
+}
+var N2RISK={low:["Low risk",""],lowmed:["Low–medium risk","One sign scores 3 on its own: urgent review"],med:["Medium risk","5–6: urgent response"],high:["High risk","7 or more: emergency response"]};
+function n2Label(){var c=tools.n2?n2Calc():{n:0}; return c.n?"Score "+c.tot+" · "+c.n+" of 7 entered":"Tap the vitals, get the score"}
+function n2Sum(){
+  var c=n2Calc(), k=N2RISK[c.r];
+  if(!c.n)return '<div class="n2sum"><b>–</b><span>NEWS2<small>Tap one box in each row</small></span></div>';
+  return '<div class="n2sum" data-r="'+c.r+'"><b>'+c.tot+'</b><span>'+k[0]+(c.n<7?' so far':'')+'<small>'+(k[1]?k[1]+' · ':'')+(c.n<7?c.n+' of 7 entered':'all 7 entered')+'</small></span></div>';
+}
+function news2Page(){
+  curIds=[];
+  var st=n2State();
+  var h='<div class="bar"><button class="back" data-go="" aria-label="All calls">‹</button><h2>NEWS2</h2><button class="newpt" id="n2clear">Clear</button></div>';
+  h+='<div id="n2sum">'+n2Sum()+'</div>';
+  h+='<div class="segs"><button class="seg2" data-n2s="1" aria-pressed="'+(st.sc!==2)+'">SpO₂ Scale 1</button><button class="seg2" data-n2s="2" aria-pressed="'+(st.sc===2)+'">Scale 2 · diagnosed COPD</button></div>';
+  N2.forEach(function(r){
+    var sel=st[r.k];
+    h+='<div class="n2row"><h3>'+esc(r.n+(r.k==="sp"&&st.sc===2?" · Scale 2":""))+'<i>'+esc(r.u)+'</i></h3><div class="n2opts">'+n2Opts(r).map(function(o,i){
+      return '<button class="n2o" data-n2="'+r.k+':'+i+'" data-p="'+o[1]+'" aria-pressed="'+(sel===i)+'">'+esc(o[0])+'<small>'+o[1]+'</small></button>'}).join("")+'</div></div>';
+  });
+  h+='<div class="how"><b>What the total means</b>0–4 low · a single 3 in any row: low–medium, urgent review · 5–6 medium · 7 or more high.</div>';
+  h+='<p class="src">Bands and risk levels: Royal College of Physicians NEWS2 chart (2017). BCEHS guideline A02 Patient Assessment: get a NEWS2 on all patients; SpO₂ Scale 2 is for patients diagnosed with COPD. For children BCEHS uses PEWS, not NEWS2. It does not replace your own judgment.</p>';
+  app.innerHTML=h;
+}
+// RASS, Richmond Agitation-Sedation Scale (Sessler 2002). [score, term, description, Chinese]
+var RASS=[["+4","Combative","Violent, immediate danger to staff","有攻击性：暴力，对人员有直接危险"],
+ ["+3","Very agitated","Pulls or removes tubes or lines; aggressive","非常躁动：拔管、拔针，有攻击行为"],
+ ["+2","Agitated","Frequent movement with no purpose","躁动：频繁的无目的动作"],
+ ["+1","Restless","Anxious, but movements not aggressive or vigorous","不安：焦虑，但动作不激烈"],
+ ["0","Alert and calm","","清醒、平静"],
+ ["−1","Drowsy","Not fully alert; to voice keeps eyes open and looks at you 10 seconds or more","嗜睡：叫他能睁眼并对视 10 秒以上"],
+ ["−2","Light sedation","To voice wakes briefly; eye contact under 10 seconds","轻度镇静：叫他能短暂醒来，对视不到 10 秒"],
+ ["−3","Moderate sedation","To voice moves or opens eyes, but no eye contact","中度镇静：叫他有动作或睁眼，但不对视"],
+ ["−4","Deep sedation","No response to voice; moves or opens eyes to touch","深度镇静：叫不应，碰他才动或睁眼"],
+ ["−5","Unarousable","No response to voice or touch","叫不醒：对声音和触碰都没有反应"]];
+function rassLabel(){var r=RASS.filter(function(x){return x[0]===tools.rass})[0]; return r?r[0]+" "+r[1]:"Agitation / sedation scale"}
+function rassPage(){
+  curIds=[];
+  var h='<div class="bar"><button class="back" data-go="" aria-label="All calls">‹</button><h2>RASS</h2><button class="newpt" id="rassclear">Clear</button></div>';
+  h+='<p class="legend"><span>Tap the line that fits the patient</span></p>';
+  RASS.forEach(function(r){h+='<button class="rassrow" data-rass="'+r[0]+'" aria-pressed="'+(tools.rass===r[0])+'"><b>'+r[0]+'</b><span>'+esc(r[1])+(r[2]?'<small>'+esc(r[2])+'</small>':'')+'<small>'+esc(r[3])+'</small></span></button>'});
+  h+='<div class="how"><b>How to score</b><ol><li>Watch. Alert, restless or agitated: 0 to +4.</li><li>Not alert: say the name, ask them to open their eyes and look at you. −1, −2 or −3 by how long they hold eye contact.</li><li>No response to voice: shake the shoulder or rub the sternum. Moves: −4. Nothing: −5.</li></ol></div>';
+  h+='<p class="src">Richmond Agitation-Sedation Scale (Sessler and others, 2002). BCEHS guidelines use it to describe agitation and sedation, for example P02 Palliative Care: Delirium. It does not replace your own judgment.</p>';
+  app.innerHTML=h;
+}
+
 function route(){
   var id=hash(), c=find(id);
   hideSheet();
-  if(HO[id]&&!adding)handover(id); else if(id==="fi"&&!adding)fiPage(); else if(c&&!adding)card(c); else home();
+  if(HO[id]&&!adding)handover(id); else if(id==="fi"&&!adding)fiPage(); else if(id==="news2"&&!adding)news2Page(); else if(id==="rass"&&!adding)rassPage(); else if(c&&!adding)card(c); else home();
   dock();
   window.scrollTo(0,0);
 }
@@ -978,12 +1083,18 @@ document.addEventListener("click",function(e){
   else if(t.id==="missbtn")noteSheet();
   else if(t.id==="savenote"){var x=(document.getElementById("notetext").value||"").trim();
     if(x){notes.unshift({t:Date.now(),c:curIds.length?curIds.map(function(i){return SN[i]}).join(" + "):cur==="fi"?"Functional inquiry":"Home",x:x}); saveNotes()}
-    hideSheet(); if(!find(cur)&&!HO[cur]&&cur!=="fi")route();
+    hideSheet(); if(!find(cur)&&!HO[cur]&&cur!=="fi"&&cur!=="news2"&&cur!=="rass")route();
     if(x){openSheet(hd("Saved ✓")+'<p class="hint">Your notes are at the bottom of the home screen.</p>'); setTimeout(function(){if(!sheetCue&&sheetEl.textContent.indexOf("Saved")>=0)hideSheet()},1500)}}
   else if(t.id==="copynotes")copyNotes(t);
   else if(t.id==="delnotes"){ if(t.getAttribute("data-sure")){notes=[]; saveNotes(); route()} else {t.setAttribute("data-sure","1"); t.textContent="Tap again to delete all"} }
   else if(t.hasAttribute("data-row")){var rk=t.getAttribute("data-row"), ron=t.getAttribute("aria-pressed")!=="true"; t.setAttribute("aria-pressed",ron?"true":"false"); if(ron)done[rk]=1; else delete done[rk]; save()}
   else if(t.id==="clearho"){Object.keys(done).forEach(function(x){if(x.indexOf("ho:"+cur+":")===0)delete done[x]}); save(); route()}
+  else if(t.hasAttribute("data-n2")){var nk=t.getAttribute("data-n2").split(":"), ns=n2State(); if(ns[nk[0]]===+nk[1])delete ns[nk[0]]; else ns[nk[0]]=+nk[1]; save();
+    [].forEach.call(t.parentNode.children,function(b){b.setAttribute("aria-pressed",b===t&&ns[nk[0]]!=null?"true":"false")}); document.getElementById("n2sum").innerHTML=n2Sum()}
+  else if(t.hasAttribute("data-n2s")){var nst=n2State(), sc=+t.getAttribute("data-n2s"); if(nst.sc!==sc){nst.sc=sc; delete nst.sp; save(); var y=window.scrollY; news2Page(); window.scrollTo(0,y)}}
+  else if(t.id==="n2clear"){tools.n2={sc:1}; save(); news2Page(); window.scrollTo(0,0)}
+  else if(t.hasAttribute("data-rass")){var rv=t.getAttribute("data-rass"); if(tools.rass===rv)delete tools.rass; else tools.rass=rv; save(); [].forEach.call(document.querySelectorAll(".rassrow"),function(b){b.setAttribute("aria-pressed",b.getAttribute("data-rass")===tools.rass?"true":"false")})}
+  else if(t.id==="rassclear"){delete tools.rass; save(); rassPage()}
   else if(t.hasAttribute("data-go")){var id=t.getAttribute("data-go");
     if(adding&&id){var p=adding; if(id!==p&&extra.indexOf(id)<0)extra.push(id); adding=""; query=""; go(p)}
     else{ if(HO[id]&&!HO[cur])from=cur; if(id&&!t.hasAttribute("data-keep"))extra=[]; adding=""; query=""; go(id) }}
@@ -991,7 +1102,7 @@ document.addEventListener("click",function(e){
   else if(t.hasAttribute("data-rm")){var r=t.getAttribute("data-rm"); extra=extra.filter(function(i){return i!==r}); route()}
   else if(t.id==="addother"){adding=cur; go("")}
   else if(t.id==="canceladd"){var b=adding; adding=""; go(b)}
-  else if(t.id==="newpt"){done={}; yes={}; stamps=[]; extra=[]; primary=""; save(); route()}
+  else if(t.id==="newpt"){done={}; yes={}; stamps=[]; extra=[]; primary=""; tools={}; save(); route()}
 });
 document.addEventListener("visibilitychange",function(){if(document.visibilityState==="visible")wake()});
 window.addEventListener("hashchange",route);
@@ -999,7 +1110,7 @@ route();
 </script>
 <script>
 (function(){
-  var el=document.getElementById('offl'), V='29 Nov 2026 12:21';
+  var el=document.getElementById('offl'), V='13 Dec 2026 09:50';
   function say(t){el.textContent=t+' · Version '+V}
   if(!('serviceWorker' in navigator)||!window.isSecureContext){say('Offline use is not available in this browser');return}
   var had=!!navigator.serviceWorker.controller;
