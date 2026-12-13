@@ -293,9 +293,6 @@ body.docked{padding-bottom:calc(84px + env(safe-area-inset-bottom,0px))}
 .pattab td.n{background:#CDEED9;color:#0C2E1C}
 .pattab td.a{background:#F6B0A8;color:#2E0906}
 .pattab tr.on td:first-child{background:var(--yes-bg);border-color:var(--yes-line);color:var(--yes-fg)}
-.bros{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;margin-top:6px}
-.bros div{min-height:62px;padding:8px 4px;border-radius:10px;border:1px solid rgba(0,0,0,.25);text-align:center;font-weight:700;font-size:16px;line-height:1.15}
-.bros div small{display:block;font-size:17px;margin-top:3px}
 </style>
 </head>
 <body>
@@ -755,7 +752,7 @@ var FI=[
 ["Immune · general",[["Fever / chills","fever"],["Tired / weak all over","tired|weak: all|very weak|weak / light|still dizzy or weak"],["Weight loss / night sweats","weight loss|night sweats"],["Recent infection / antibiotics","infection|antibiotic"],["Chemo / steroids / transplant","chemo|steroid|immune|transplant"]]]
 ];
 var FIOFF={"cardiac-arrest":1,"sick-child":1};   // no one to ask / questions go to the parent
-var FIWORDS="functional inquiry fi review of systems ros head to toe anything else news2 news score early warning rass agitation sedation calculator tools sirs sepsis septic infection shock index si map mean arterial pressure pat pediatric assessment triangle child baby infant kid broselow weight colour color zone";
+var FIWORDS="functional inquiry fi review of systems ros head to toe anything else news2 news score early warning rass agitation sedation calculator tools sirs sepsis septic infection shock index si map mean arterial pressure pat pediatric assessment triangle child baby infant kid";
 // One-tap time stamps offered on each card. Labels in TSET are onset-type times (ATMIST "Time"); the rest count as treatment.
 var TX={_:["Onset","Med given"],
 "chest-pain":["Aspirin","Nitro"],"breathing":["Puffer"],"allergic":["Exposure","Epi"],"choking":["Cleared"],
@@ -809,7 +806,7 @@ function gname(code){var n=typeof CPGN!=="undefined"&&CPGN[code]; return code.in
 function pops(d){return !!d.chg&&!/^if /i.test(d.chg)}   // a note that starts "If ..." has its own condition, so it does not pop up on a plain YES
 function gshort(code){return code.indexOf("DM:")===0?"drug monograph":code}
 
-function fiTile(){return '<div class="grp">Any call</div><div class="grid3"><button class="tile wide" data-go="fi" data-keep>Functional inquiry<small>Anything else? Head-to-toe points by body system</small></button></div><div class="tools2"><button class="tile tool" data-go="news2" data-keep>NEWS2 calculator<small>'+esc(n2Label())+'</small></button><button class="tile tool" data-go="sirs" data-keep>SIRS · sepsis<small>'+esc(sirsLabel())+'</small></button><button class="tile tool" data-go="simap" data-keep>Shock index · MAP<small>'+esc(vLabel())+'</small></button><button class="tile tool" data-go="rass" data-keep>RASS<small>'+esc(rassLabel())+'</small></button><button class="tile tool" data-go="pat" data-keep style="grid-column:1/-1">Child: PAT · Broselow<small>'+esc(patLabel())+'</small></button></div>'}
+function fiTile(){return '<div class="grp">Any call</div><div class="grid3"><button class="tile wide" data-go="fi" data-keep>Functional inquiry<small>Anything else? Head-to-toe points by body system</small></button></div><div class="tools2"><button class="tile tool" data-go="news2" data-keep>NEWS2 calculator<small>'+esc(n2Label())+'</small></button><button class="tile tool" data-go="sirs" data-keep>SIRS · sepsis<small>'+esc(sirsLabel())+'</small></button><button class="tile tool" data-go="simap" data-keep>Shock index · MAP<small>'+esc(vLabel())+'</small></button><button class="tile tool" data-go="rass" data-keep>RASS<small>'+esc(rassLabel())+'</small></button><button class="tile tool" data-go="pat" data-keep style="grid-column:1/-1">Child: PAT<small>'+esc(patLabel())+'</small></button></div>'}
 function tile(id){return '<button class="tile" data-go="'+id+'">'+esc(SN[id])+'</button>'}
 function list(q){
   var h="";
@@ -1163,16 +1160,14 @@ app.addEventListener("input",function(e){var t=e.target;
   if(t.hasAttribute&&t.hasAttribute("data-v")){var v=t.value.replace(/[^0-9]/g,""); if(v!==t.value)t.value=v; vState()[t.getAttribute("data-v")]=v; save(); document.getElementById("vout").innerHTML=vOut()}
 });
 
-// ---------- Tool: Pediatric Assessment Triangle + Broselow colour zones (AET Weekend 8 slide 46) ----------
+// ---------- Tool: Pediatric Assessment Triangle (AET Weekend 8 slide 46). She asked for the Broselow zones to be left out. ----------
 // [impression, appearance, breathing, circulation]; A = abnormal, N = normal. Rows and order are the slide's.
 var PAT=[["Respiratory distress","N","A","N"],["Respiratory failure","A","A","N"],["Shock (compensated)","N","N","A"],
  ["Shock (decompensated)","A","N","A"],["CNS / metabolic","A","N","N"],["Cardiopulmonary failure","A","A","A"]];
 var PATS=[["ap","Appearance","TICLS: tone, interacts, consolable, look, speech / cry"],["br","Work of breathing","noises, position, retractions, nasal flaring"],["ci","Circulation to skin","pale, mottled, blue or grey"]];
-var BROS=[["Grey","3–5","#9AA3AD","#10161D"],["Pink","6–7","#F2A7C8","#3A0D22"],["Red","8–9","#D2362F","#FFFFFF"],["Purple","10–11","#7A3FB8","#FFFFFF"],["Yellow","12–14","#F2D23A","#2B2300"],
- ["White","15–18","#FFFFFF","#10161D"],["Blue","19–23","#2F6FD6","#FFFFFF"],["Orange","24–29","#F08A2E","#2B1400"],["Green","30–36","#2E9E57","#FFFFFF"]];
 function patState(){if(!tools.pat)tools.pat={}; return tools.pat}
 function patFind(){var st=patState(); if(!st.ap||!st.br||!st.ci)return null; for(var i=0;i<PAT.length;i++)if(PAT[i][1]===st.ap&&PAT[i][2]===st.br&&PAT[i][3]===st.ci)return i; return -1}
-function patLabel(){var i=tools.pat?patFind():null; return i==null?"Triangle and weight by colour":i>=0?PAT[i][0]:"Triangle picked"}
+function patLabel(){var i=tools.pat?patFind():null; return i==null?"Pediatric assessment triangle":i>=0?PAT[i][0]:"Triangle picked"}
 function patSum(){
   var st=patState(), i=patFind(), n=["ap","br","ci"].filter(function(k){return st[k]}).length;
   if(i==null)return '<div class="n2sum"><b>–</b><span>Impression<small>'+(n?n+' of 3 sides picked':'Look from the door. Pick normal or abnormal for each side')+'</small></span></div>';
@@ -1188,13 +1183,12 @@ function patTable(){
 function patPage(){
   curIds=[];
   var st=patState();
-  var h='<div class="bar"><button class="back" data-go="" aria-label="All calls">‹</button><h2>PAT · Broselow</h2><button class="newpt" id="patclear">Clear</button></div>';
+  var h='<div class="bar"><button class="back" data-go="" aria-label="All calls">‹</button><h2>Child: PAT</h2><button class="newpt" id="patclear">Clear</button></div>';
   h+='<div id="n2sum">'+patSum()+'</div>';
   PATS.forEach(function(r){h+='<div class="patrow"><h3>'+esc(r[1])+'</h3><p>'+esc(r[2])+'</p><div class="segs" style="margin-top:0"><button class="seg2" data-pat="'+r[0]+':N" aria-pressed="'+(st[r[0]]==="N")+'">Normal</button><button class="seg2" data-pat="'+r[0]+':A" aria-pressed="'+(st[r[0]]==="A")+'">Abnormal</button></div></div>'});
   h+='<div class="grp" style="margin-top:16px">PAT: three sides of the triangle</div><div id="pattab">'+patTable()+'</div>';
-  h+='<div class="grp" style="margin-top:16px">Broselow colour zones (by length)</div><div class="bros">'+BROS.map(function(b){return '<div style="background:'+b[2]+';color:'+b[3]+'">'+b[0].toUpperCase()+'<small>'+b[1]+' kg</small></div>'}).join("")+'</div>';
-  h+='<div class="pts"><b>Keep in mind</b><ul><li>Weights are estimates. Always confirm the zone and the dose on the tape.</li><li>Look and listen from the door, before you touch the child: under 30 seconds.</li></ul></div>';
-  h+='<p class="src">Table and colour zones: AET Paramedic Academy, BC PCP Program, Weekend 8 Sunday, slide 46 (Pediatric Assessment Triangle & Broselow Colour Zones). The slide says to confirm against the current BCEHS PCP guidelines. It does not replace your own judgment.</p>';
+  h+='<div class="pts"><b>Keep in mind</b><ul><li>Look and listen from the door, before you touch the child: under 30 seconds.</li></ul></div>';
+  h+='<p class="src">Table: AET Paramedic Academy, BC PCP Program, Weekend 8 Sunday, slide 46 (Pediatric Assessment Triangle). The slide says to confirm against the current BCEHS PCP guidelines. It does not replace your own judgment.</p>';
   app.innerHTML=h;
 }
 
@@ -1284,7 +1278,7 @@ route();
 </script>
 <script>
 (function(){
-  var el=document.getElementById('offl'), V='13 Dec 2026 10:29';
+  var el=document.getElementById('offl'), V='13 Dec 2026 10:30';
   function say(t){el.textContent=t+' · Version '+V}
   if(!('serviceWorker' in navigator)||!window.isSecureContext){say('Offline use is not available in this browser');return}
   var had=!!navigator.serviceWorker.controller;
