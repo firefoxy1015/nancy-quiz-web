@@ -272,6 +272,12 @@ body.docked{padding-bottom:calc(84px + env(safe-area-inset-bottom,0px))}
 .vout[data-r="med"]{background:#FFC98A;border-color:#9A4B00;color:#2B1400}
 .vout[data-r="high"]{background:#F6B0A8;border-color:#8C1D18;color:#2E0906}
 .tools2 .tile.tool{min-height:54px}
+
+/* Text size: three steps, set on the home screen. */
+.tsize{display:flex;align-items:center;gap:8px;margin-top:18px;color:var(--muted);font-size:15px;font-weight:700}
+.tsize span{flex:1}
+.tsize button{flex:none;min-width:50px;min-height:46px;border:1px solid var(--line);border-radius:10px;background:var(--surface);font-weight:700;line-height:1}
+.tsize button[aria-pressed="true"]{background:var(--accent);color:var(--bg);border-color:var(--accent)}
 </style>
 </head>
 <body>
@@ -755,7 +761,11 @@ var saved={}, primary="", firstCard=true, curIds=[];
 var view="s"; try{if(localStorage.getItem("cq-view")==="q")view="q"}catch(e){}
 try{saved=JSON.parse(localStorage.getItem("cq-state")||"{}")||{}}catch(e){saved={}}
 if(saved.t&&Date.now()-saved.t<3*3600*1000&&saved.done){done=saved.done; yes=saved.yes||{}; stamps=saved.stamps||[]} else saved={};
-var tools=saved.tools||{};   // NEWS2 picks and the RASS level for this patient: {n2:{rr:2,...,sc:1}, rass:"+2"}
+var tools=saved.tools||{};
+var ZOOMS=[1,1.15,1.3], zoomLv=1;   // text size: 0 = the first size, 1 = default since 2026-12-13, 2 = large
+try{var zs=localStorage.getItem("cq-zoom"); if(zs==="0"||zs==="1"||zs==="2")zoomLv=+zs}catch(e){}
+function applyZoom(){document.documentElement.style.zoom=ZOOMS[zoomLv]}
+applyZoom();   // NEWS2 picks and the RASS level for this patient: {n2:{rr:2,...,sc:1}, rass:"+2"}
 function save(){try{localStorage.setItem("cq-state",JSON.stringify({t:Date.now(),done:done,yes:yes,stamps:stamps,primary:primary,extra:extra,tools:tools}))}catch(e){}}
 try{recent=JSON.parse(localStorage.getItem("cq-recent")||"[]").filter(function(i){return !!SN[i]})}catch(e){recent=[]}
 try{notes=JSON.parse(localStorage.getItem("cq-notes")||"[]")||[]}catch(e){notes=[]}
@@ -805,6 +815,7 @@ function home(){
   if(adding)h+='<p class="addnote">Adding to <b>'+esc(SN[adding])+'</b> — pick another complaint. <button class="link" id="canceladd">Cancel</button></p>';
   h+='<div class="search"><input id="search" type="search" placeholder="Search — sob, od, mvc, stroke…" autocomplete="off" value="'+attr(query)+'"></div><div id="list">'+list(query.trim().toLowerCase())+'</div>';
   if(!adding)h+=notesHtml();
+  if(!adding)h+='<p class="tsize"><span>Text size</span>'+[15,19,23].map(function(px,i){return '<button data-tz="'+i+'" aria-pressed="'+(zoomLv===i)+'" style="font-size:'+px+'px" aria-label="Text size '+(i+1)+' of 3">A</button>'}).join("")+'</p>';
   h+='<p class="foot">On a card: every tile is a point to ask; the small words under it are what to ask next. Tap it when you have asked it, tap again if the answer is yes, hold it for the words to say. A memory aid for history-taking, checked against the BCEHS Clinical Practice Guidelines as published 26 Nov 2026. It does not replace the guidelines or your own assessment.</p>';
   app.innerHTML=h;
   var s=document.getElementById("search");
@@ -1193,6 +1204,8 @@ document.addEventListener("click",function(e){
   else if(t.id==="n2clear"){tools.n2={sc:1}; save(); news2Page(); window.scrollTo(0,0)}
   else if(t.hasAttribute("data-rass")){var rv=t.getAttribute("data-rass"); if(tools.rass===rv)delete tools.rass; else tools.rass=rv; save(); [].forEach.call(document.querySelectorAll(".rassrow"),function(b){b.setAttribute("aria-pressed",b.getAttribute("data-rass")===tools.rass?"true":"false")})}
   else if(t.id==="rassclear"){delete tools.rass; save(); rassPage()}
+  else if(t.hasAttribute("data-tz")){zoomLv=+t.getAttribute("data-tz"); try{localStorage.setItem("cq-zoom",String(zoomLv))}catch(err){} applyZoom();
+    [].forEach.call(t.parentNode.querySelectorAll("button"),function(b){b.setAttribute("aria-pressed",b===t?"true":"false")}); t.scrollIntoView({block:"center"})}
   else if(t.hasAttribute("data-sirs")){var sk=t.getAttribute("data-sirs"), ss=sirsState(); if(ss[sk])delete ss[sk]; else ss[sk]=1; save(); t.setAttribute("aria-pressed",ss[sk]?"true":"false"); document.getElementById("n2sum").innerHTML=sirsSum()}
   else if(t.id==="sirsclear"){delete tools.sirs; save(); sirsPage()}
   else if(t.id==="vclear"){delete tools.v; save(); simapPage()}
@@ -1211,7 +1224,7 @@ route();
 </script>
 <script>
 (function(){
-  var el=document.getElementById('offl'), V='13 Dec 2026 10:07';
+  var el=document.getElementById('offl'), V='13 Dec 2026 10:09';
   function say(t){el.textContent=t+' · Version '+V}
   if(!('serviceWorker' in navigator)||!window.isSecureContext){say('Offline use is not available in this browser');return}
   var had=!!navigator.serviceWorker.controller;
